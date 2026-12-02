@@ -9,6 +9,7 @@
 //    (projection lemma). Apparent pairs of non-cone levels are recognised implicitly.
 //  * active H1 enumeration (homology direction): used when only H0, H1 are asked for.
 #pragma once
+#include <cstring>
 #include "ring.hpp"
 #include "types.hpp"
 #include "io.hpp"
@@ -49,24 +50,85 @@ public:
         // overflow guard for colex indices of (dmax+2)-subsets
         long double est = 1; for (int j = 0; j < dmax + 2; ++j) est = est * (N - j) / (j + 1);
         if (est > 1.8e19L) throw std::runtime_error("Rips: too many simplices to index in 64 bits; lower maxdim or n");
-        struct E { double d; idx_t ci; int a, b; };
-        std::vector<E> edges;
-        for (int a = 1; a < N; ++a) for (int b = 0; b < a; ++b) {
-            double d = R.dist(a, b);
-            if (std::isfinite(d) && d <= thr) edges.push_back({d, bin(b, 1) + bin(a, 2), a, b});
+        // Edges in filtration order (d, ci). The colex index of {b < a} is ci = a(a-1)/2 + b, which is also the
+        // position of d(a, b) in the lower triangle, so scanning that triangle produces the edges in increasing
+        // ci and a stable sort by diameter gives the order (d, ci). The sort is an LSD radix sort, 11 bits a
+        // pass, on an order-preserving integer key of d, skipping passes in which every key has the same
+        // digit; the diameters are read back from the sorted keys. When every diameter is exactly a float
+        // (bin32 input, for one) the 32-bit float key is packed above ci in a single word.
+        const size_t P = (size_t)N * (N - 1) / 2;
+        const double* LOW = R.lower.size() == P ? R.lower.data() : nullptr;
+        auto dist_at = [&](size_t ci, int a, int b) { return LOW ? LOW[ci] : R.dist(a, b); };
+        auto keep = [&](double d) { return std::isfinite(d) && d <= thr; };
+        size_t ne = 0; bool f32 = P < (size_t(1) << 32);
+        {
+            size_t ci = 0;
+            for (int a = 1; a < N; ++a) for (int b = 0; b < a; ++b, ++ci) {
+                double d = dist_at(ci, a, b);
+                if (keep(d)) { ++ne; if (f32 && (double)(float)d != d) f32 = false; }
+            }
         }
-        std::sort(edges.begin(), edges.end(), [](const E& x, const E& y) { return x.d != y.d ? x.d < y.d : x.ci < y.ci; });
-        NE = edges.size();
-        RANK.assign((size_t)N * (N - 1) / 2 + 1, -1);
+        if (ne >= (size_t)std::numeric_limits<int32_t>::max()) throw std::runtime_error("Rips: too many edges");
+        // order-preserving keys (-0 sorts with +0, as with operator<) and their inverses
+        auto key64 = [](double d) {
+            if (d == 0) d = 0.0;
+            uint64_t u; std::memcpy(&u, &d, 8);
+            return (u >> 63) ? ~u : (u | (uint64_t(1) << 63));
+        };
+        auto unkey64 = [](uint64_t k) {
+            k = (k >> 63) ? (k & ~(uint64_t(1) << 63)) : ~k;
+            double d; std::memcpy(&d, &k, 8); return d;
+        };
+        auto key32 = [](double dd) {
+            float d = (float)dd; if (d == 0) d = 0.0f;
+            uint32_t u; std::memcpy(&u, &d, 4);
+            return (u >> 31) ? ~u : (u | (uint32_t(1) << 31));
+        };
+        auto unkey32 = [](uint32_t k) {
+            k = (k >> 31) ? (k & ~(uint32_t(1) << 31)) : ~k;
+            float d; std::memcpy(&d, &k, 4); return (double)d;
+        };
+        std::vector<uint64_t> K(ne), CI(f32 ? 0 : ne);
+        {
+            size_t ci = 0, r = 0;
+            for (int a = 1; a < N; ++a) for (int b = 0; b < a; ++b, ++ci) {
+                double d = dist_at(ci, a, b);
+                if (!keep(d)) continue;
+                if (f32) K[r++] = (uint64_t)key32(d) << 32 | ci;
+                else { K[r] = key64(d); CI[r++] = ci; }
+            }
+            // radix sort of K on the bits [lo, 64), carrying CI when it is in use
+            const int BITS = 11; const uint64_t MASK = (uint64_t(1) << BITS) - 1;
+            std::vector<size_t> cnt((size_t(1) << BITS) + 1);
+            std::vector<uint64_t> K2(ne), C2(CI.size());
+            for (int shift = f32 ? 32 : 0; shift < 64; shift += BITS) {
+                std::fill(cnt.begin(), cnt.end(), 0);
+                for (uint64_t k : K) ++cnt[((k >> shift) & MASK) + 1];
+                if (ne == 0 || cnt[((K[0] >> shift) & MASK) + 1] == ne) continue;      // one digit: skip
+                for (size_t j = 1; j < cnt.size(); ++j) cnt[j] += cnt[j - 1];
+                if (f32) for (uint64_t k : K) K2[cnt[(k >> shift) & MASK]++] = k;
+                else for (size_t i = 0; i < ne; ++i) { size_t at = cnt[(K[i] >> shift) & MASK]++; K2[at] = K[i]; C2[at] = CI[i]; }
+                K.swap(K2); CI.swap(C2);
+            }
+        }
+        NE = ne;
+        RANK.assign(P + 1, -1);
         EDIAM.resize(NE); EA.resize(NE); EB.resize(NE); APEX.assign(NE, -1); NB.assign((size_t)N * WORDS, 0);
         for (size_t r = 0; r < NE; ++r) {
-            auto& e = edges[r];
-            RANK[(size_t)e.a * (e.a - 1) / 2 + e.b] = (int32_t)r; EDIAM[r] = e.d; EA[r] = e.a; EB[r] = e.b;
-            NB[(size_t)e.a * WORDS + (e.b >> 6)] |= W(1) << (e.b & 63); NB[(size_t)e.b * WORDS + (e.a >> 6)] |= W(1) << (e.a & 63);
+            size_t ci; double d;
+            if (f32) { ci = K[r] & 0xFFFFFFFFu; d = unkey32((uint32_t)(K[r] >> 32)); }
+            else { ci = CI[r]; d = unkey64(K[r]); }
+            int a = (int)((1 + std::sqrt(1 + 8.0 * (double)ci)) / 2);      // a(a-1)/2 <= ci < a(a+1)/2
+            while ((size_t)a * (a - 1) / 2 > ci) --a;
+            while ((size_t)a * (a + 1) / 2 <= ci) ++a;
+            int b = (int)(ci - (size_t)a * (a - 1) / 2);
+            RANK[ci] = (int32_t)r; EDIAM[r] = d; EA[r] = a; EB[r] = b;
+            NB[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); NB[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63);
         }
-        // cone detection
-        std::vector<W> G((size_t)N * WORDS, 0), L(WORDS);
-        for (size_t r = 0; r < NE; ++r) {
+        // cone detection: only the cone-level engine (degrees >= 2) uses APEX. With maxdim <= 1 the active H1
+        // engine runs instead, and an edge without an apex is simply an ordinary level, so it is skipped.
+        std::vector<W> G(dmax >= 2 ? (size_t)N * WORDS : 0, 0), L(WORDS);
+        for (size_t r = 0; r < NE && dmax >= 2; ++r) {
             int a = EA[r], b = EB[r];
             bool any = false;
             for (int t = 0; t < WORDS; ++t) { L[t] = G[(size_t)a * WORDS + t] & G[(size_t)b * WORDS + t]; any |= L[t] != 0; }
@@ -388,10 +450,18 @@ private:
         std::vector<int> par(N); for (int i = 0; i < N; ++i) par[i] = i;
         auto find = [&](int x) { while (par[x] != x) x = par[x] = par[par[x]]; return x; };
         std::unordered_map<int, SVec> Rm; std::unordered_map<int, std::vector<int>> Ri;
+        // ACT: the active edges (stored, nonzero reduced classes) as bitsets, and AL: the same as neighbour lists,
+        // which are short when few classes are alive (the usual case), so triangles through an active edge are
+        // found from the lists instead of by intersecting whole neighbourhoods.
+        std::vector<std::vector<int>> AL(N);
         auto setact = [&](int a, int b, bool on) {
             W ma = W(1) << (b & 63), mb = W(1) << (a & 63);
-            if (on) { ACT[(size_t)a * WORDS + (b >> 6)] |= ma; ACT[(size_t)b * WORDS + (a >> 6)] |= mb; }
-            else { ACT[(size_t)a * WORDS + (b >> 6)] &= ~ma; ACT[(size_t)b * WORDS + (a >> 6)] &= ~mb; }
+            if (on) { ACT[(size_t)a * WORDS + (b >> 6)] |= ma; ACT[(size_t)b * WORDS + (a >> 6)] |= mb; AL[a].push_back(b); AL[b].push_back(a); }
+            else {
+                ACT[(size_t)a * WORDS + (b >> 6)] &= ~ma; ACT[(size_t)b * WORDS + (a >> 6)] &= ~mb;
+                auto drop = [](std::vector<int>& v, int x) { auto it = std::find(v.begin(), v.end(), x); *it = v.back(); v.pop_back(); };
+                drop(AL[a], b); drop(AL[b], a);
+            }
         };
         SVec bar, tmp;
         auto rof = [&](int e) -> const SVec* { auto it = Rm.find(e); return it == Rm.end() ? nullptr : &it->second; };
@@ -424,33 +494,36 @@ private:
                 if (rz.empty()) { Rm.erase(it); setact(EA[z], EB[z], false); }
             }
         };
-        std::vector<W> L(WORDS), C(WORDS);
+        // For the new edge r = ab, with L the common earlier neighbours of a and b:
+        //  * r becomes active iff it closes a cycle and every w in L has (a, w) or (b, w) active; otherwise a
+        //    triangle abw with both other edges inactive kills its class at once (zero length, never stored);
+        //  * the triangles processed are abw for w in C = {w in L : (a, w) or (b, w) active}, in increasing w,
+        //    each checked again just before it is processed, since processing can deactivate edges.
+        // C comes from the active lists of a and b; the scan for an inactive w stops at its first word.
+        std::vector<int> C;
         for (size_t r = 0; r < NE; ++r) {
             int a = EA[r], b = EB[r];
-            bool any = false;
-            for (int t = 0; t < WORDS; ++t) { L[t] = G[(size_t)a * WORDS + t] & G[(size_t)b * WORDS + t]; any |= L[t] != 0; }
+            const W* Ga = &G[(size_t)a * WORDS]; const W* Gb = &G[(size_t)b * WORDS];
+            const W* Aa = &ACT[(size_t)a * WORDS]; const W* Ab = &ACT[(size_t)b * WORDS];
             int u = find(a), v = find(b);
             bool born = (u == v);
             if (!born) par[std::max(u, v)] = std::min(u, v);
-            int first_w = -1;
-            if (born && any) for (int t = 0; t < WORDS && first_w < 0; ++t) { W x = L[t] & ~ACT[(size_t)a * WORDS + t] & ~ACT[(size_t)b * WORDS + t]; if (x) first_w = t * 64 + __builtin_ctzll(x); }
-            if (born && first_w >= 0) { /* zero-length class, pivot +-1, never stored */ }
-            else if (born) { Rm[(int)r] = SVec{{(int)r, ONE}}; Ri[(int)r].push_back((int)r); setact(a, b, true); }
-            if (any) {
-                bool yact = Rm.count((int)r) > 0;
-                const W* src = yact ? L.data() : C.data();
-                if (!yact) for (int t = 0; t < WORDS; ++t) C[t] = L[t] & (ACT[(size_t)a * WORDS + t] | ACT[(size_t)b * WORDS + t]);
-                for (int t = 0; t < WORDS; ++t) {
-                    W x = src[t];
-                    while (x) {
-                        int w = t * 64 + __builtin_ctzll(x); x &= x - 1;
-                        if (w == first_w) continue;
-                        if (!Rm.count((int)r)) {
-                            bool aw = (ACT[(size_t)a * WORDS + (w >> 6)] >> (w & 63)) & 1, bw = (ACT[(size_t)b * WORDS + (w >> 6)] >> (w & 63)) & 1;
-                            if (!aw && !bw) continue;
-                        }
-                        int xs[3] = {a, b, w}; std::sort(xs, xs + 3); process(xs[0], xs[1], xs[2], (int)r);
+            if (born) {
+                bool free_w = false;
+                for (int t = 0; t < WORDS; ++t) if (Ga[t] & Gb[t] & ~(Aa[t] | Ab[t])) { free_w = true; break; }
+                if (!free_w) { Rm[(int)r] = SVec{{(int)r, ONE}}; Ri[(int)r].push_back((int)r); setact(a, b, true); }
+            }
+            C.clear();
+            for (int w : AL[a]) if ((Gb[w >> 6] >> (w & 63)) & 1) C.push_back(w);
+            for (int w : AL[b]) if (w != a && ((Ga[w >> 6] >> (w & 63)) & 1)) C.push_back(w);
+            if (!C.empty()) {
+                std::sort(C.begin(), C.end()); C.erase(std::unique(C.begin(), C.end()), C.end());
+                for (int w : C) {
+                    if (!Rm.count((int)r)) {
+                        bool aw = (Aa[w >> 6] >> (w & 63)) & 1, bw = (Ab[w >> 6] >> (w & 63)) & 1;
+                        if (!aw && !bw) continue;
                     }
+                    int xs[3] = {a, b, w}; std::sort(xs, xs + 3); process(xs[0], xs[1], xs[2], (int)r);
                 }
             }
             G[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63);
