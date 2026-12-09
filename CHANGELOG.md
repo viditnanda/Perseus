@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Chain complexes
+
+* **Streaming reduction** (`include/perseus/stream.hpp`). `StreamReducer` takes a based chain complex
+  over Z one cell at a time, faces first, together with a signal that a cell has all its cofaces, and
+  cancels unit pairs with equal births as soon as that is safe: collapses, coreductions and eliminations
+  of bounded fill-in, each needing only the cofaces of the finished face. Only the cells near the
+  generation front and the survivors are held, and the residual is a filtered chain homotopy equivalent
+  of the input (the cancelled pairs are the zero-length bars). `stream_cubical` feeds it a uniform grid
+  slab by slab. A spherical shell in a 120^3 grid (2.3 million cells) reduces to its 2 homology cells
+  with at most 41 000 cells live. This is library code for producers without an implicit engine; for
+  filtered grids the cubical engines remain much faster and are unchanged.
+
 ### Vietoris–Rips
 
 * **Faster setup and H1.** The edges come straight off the lower triangle (its order is the colex order)

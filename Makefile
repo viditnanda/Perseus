@@ -29,7 +29,9 @@ test-cubical: tests/t_cubical_morse.cpp tests/t_cubical_planar.cpp $(HDR)
 	./t_cubes 600
 
 # chain complexes over Z, simplicial sets, integral outputs, magnitude homology, Laurent coefficients
-test-chain: tests/t_chain.cpp tests/t_magnitude.cpp tests/t_laurent.cpp tests/t_howell.cpp $(HDR)
+test-chain: tests/t_chain.cpp tests/t_magnitude.cpp tests/t_laurent.cpp tests/t_howell.cpp tests/t_stream.cpp $(HDR)
+	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_stream.cpp -o t_stream
+	./t_stream
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_chain.cpp -o t_chain
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_magnitude.cpp -o t_magnitude
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_laurent.cpp -o t_laurent
