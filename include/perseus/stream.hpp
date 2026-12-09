@@ -33,6 +33,57 @@
 
 namespace perseus {
 
+// Open addressing map int64 -> int32 with deletion (linear probing, backward-shift erase).
+class IdMap {
+ public:
+    IdMap() { rehash(1024); }
+    int32_t find(int64_t k) const {
+        for (size_t h = slot(k);; h = (h + 1) & mask_) {
+            if (keys_[h] == EMPTY) return -1;
+            if (keys_[h] == k) return vals_[h];
+        }
+    }
+    void insert(int64_t k, int32_t v) {
+        if (2 * (n_ + 1) > keys_.size()) rehash(2 * keys_.size());
+        size_t h = slot(k);
+        while (keys_[h] != EMPTY && keys_[h] != k) h = (h + 1) & mask_;
+        if (keys_[h] == EMPTY) ++n_;
+        keys_[h] = k; vals_[h] = v;
+    }
+    void erase(int64_t k) {
+        size_t i = slot(k);
+        while (keys_[i] != k) { if (keys_[i] == EMPTY) return; i = (i + 1) & mask_; }
+        for (size_t j = i;;) {
+            j = (j + 1) & mask_;
+            if (keys_[j] == EMPTY) break;
+            const size_t home = slot(keys_[j]);
+            // move j back to i unless its home lies cyclically in (i, j]
+            const bool stay = (i <= j) ? (i < home && home <= j) : (i < home || home <= j);
+            if (stay) continue;
+            keys_[i] = keys_[j]; vals_[i] = vals_[j]; i = j;
+        }
+        keys_[i] = EMPTY; --n_;
+    }
+    size_t size() const { return n_; }
+
+ private:
+    static constexpr int64_t EMPTY = INT64_MIN;
+    std::vector<int64_t> keys_;
+    std::vector<int32_t> vals_;
+    size_t n_ = 0, mask_ = 0;
+    size_t slot(int64_t k) const {
+        uint64_t x = (uint64_t)k + 0x9e3779b97f4a7c15ULL;
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL; x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+        return (size_t)(x ^ (x >> 31)) & mask_;
+    }
+    void rehash(size_t m) {
+        std::vector<int64_t> ok; std::vector<int32_t> ov;
+        ok.swap(keys_); ov.swap(vals_);
+        keys_.assign(m, EMPTY); vals_.assign(m, 0); mask_ = m - 1; n_ = 0;
+        for (size_t i = 0; i < ok.size(); ++i) if (ok[i] != EMPTY) insert(ok[i], ov[i]);
+    }
+};
+
 class StreamReducer {
  public:
     struct Stats { size_t added = 0, live = 0, peak_live = 0, pairs = 0, collapses = 0, coreductions = 0, eliminations = 0; };
@@ -43,24 +94,32 @@ class StreamReducer {
     // a cell of dimension d with boundary sum coef * face over earlier cells; returns its id
     int64_t add(int d, double birth, const std::vector<std::pair<int64_t, int64_t>>& boundary) {
         const int64_t id = next_++;
-        Cell c; c.dim = d; c.birth = birth;
+        const int32_t slot = alloc();
+        Cell& c = pool_[slot];
+        c.id = id; c.dim = d; c.birth = birth; c.finished = false; c.ncob = 0;
+        c.bd.clear(); c.cob.clear();
         for (auto& e : boundary) {
             if (e.second == 0) continue;
-            auto it = cells_.find(e.first);
-            if (it == cells_.end()) {
-                if (dead_tops_.count(e.first)) continue;      // a cancelled top cell: dropped
+            const int32_t fs = map_.find(e.first);
+            if (fs < 0) {
+                if (dead_tops_.find(e.first) >= 0) continue;    // a cancelled top cell: dropped
+                free_slot(slot);
                 throw std::invalid_argument("StreamReducer: face " + std::to_string(e.first) + " of a new cell is not live (never added, or finished and cancelled)");
             }
-            if (it->second.dim != d - 1) throw std::invalid_argument("StreamReducer: face of wrong dimension");
-            if (it->second.finished) throw std::invalid_argument("StreamReducer: new coface of a finished cell");
-            if (it->second.birth > birth) throw std::invalid_argument("StreamReducer: a cell born before its face");
+            const Cell& f = pool_[fs];
+            if (f.dim != d - 1 || f.finished || f.birth > birth) {
+                free_slot(slot);
+                throw std::invalid_argument(f.dim != d - 1 ? "StreamReducer: face of wrong dimension"
+                                            : f.finished ? "StreamReducer: new coface of a finished cell"
+                                                         : "StreamReducer: a cell born before its face");
+            }
             c.bd.push_back(e);
         }
         std::sort(c.bd.begin(), c.bd.end());
         merge(c.bd);
-        for (auto& e : c.bd) { auto& f = cells_.at(e.first); f.cob.push_back(id); ++f.ncob; }
-        cells_.emplace(id, std::move(c));
-        ++st_.added; st_.live = cells_.size(); st_.peak_live = std::max(st_.peak_live, st_.live);
+        for (auto& e : c.bd) { Cell& f = at(e.first); f.cob.push_back(id); ++f.ncob; }
+        map_.insert(id, slot);
+        ++st_.added; st_.live = map_.size(); st_.peak_live = std::max(st_.peak_live, st_.live);
         work_.push_back(id);
         drain();
         return id;
@@ -68,33 +127,31 @@ class StreamReducer {
 
     // no further coface of id will arrive
     void finish(int64_t id) {
-        auto it = cells_.find(id);
-        if (it == cells_.end()) { dead_tops_.erase(id); return; }
-        it->second.finished = true;
+        const int32_t s = map_.find(id);
+        if (s < 0) { dead_tops_.erase(id); return; }
+        pool_[s].finished = true;
         work_.push_back(id);
-        for (int64_t r : it->second.cob) work_.push_back(r);
+        for (int64_t r : pool_[s].cob) work_.push_back(r);
         drain();
     }
 
     // the live cells, renumbered by dimension and then order of arrival (fill-in can give a cell a
     // face that arrived after it, so arrival order alone is not faces-first)
     FilteredComplex residual(std::vector<int64_t>* orig = nullptr) const {
-        std::vector<int64_t> ids; ids.reserve(cells_.size());
-        for (auto& kv : cells_) ids.push_back(kv.first);
-        std::sort(ids.begin(), ids.end(), [&](int64_t a, int64_t b) {
-            const int da = cells_.at(a).dim, db = cells_.at(b).dim;
-            return da != db ? da < db : a < b;
-        });
-        std::unordered_map<int64_t, int32_t> nid; nid.reserve(ids.size());
+        std::vector<std::pair<int, int64_t>> ids;
+        for (size_t s = 0; s < pool_.size(); ++s) if (pool_[s].id >= 0) ids.push_back({pool_[s].dim, pool_[s].id});
+        std::sort(ids.begin(), ids.end());
+        IdMap nid;
         FilteredComplex C;
         std::vector<std::pair<int32_t, int64_t>> b;
-        for (int64_t id : ids) {
-            const Cell& c = cells_.at(id);
+        if (orig) orig->clear();
+        for (auto& di : ids) {
+            const Cell& c = pool_[map_.find(di.second)];
             b.clear();
-            for (auto& e : c.bd) b.push_back({nid.at(e.first), e.second});
-            nid[id] = C.add_cell(c.dim, c.birth, b);
+            for (auto& e : c.bd) b.push_back({nid.find(e.first), e.second});
+            nid.insert(di.second, C.add_cell(c.dim, c.birth, b));
+            if (orig) orig->push_back(di.second);
         }
-        if (orig) *orig = ids;
         return C;
     }
 
@@ -104,17 +161,41 @@ class StreamReducer {
 
  private:
     struct Cell {
+        int64_t id = -1;                                    // -1: a free slot
         int dim = 0; double birth = 0; bool finished = false;
         int32_t ncob = 0;                                   // live cofaces (exact)
         std::vector<std::pair<int64_t, int64_t>> bd;        // sorted by face id
         std::vector<int64_t> cob;                           // cofaces, possibly with dead entries
     };
-    std::unordered_map<int64_t, Cell> cells_;
-    std::unordered_set<int64_t> dead_tops_;                 // cancelled as the top of a pair, not yet finished
+    std::vector<Cell> pool_;                                // slots are reused, keeping their capacity
+    std::vector<int32_t> free_;
+    IdMap map_;                                             // live id -> slot
+    IdMap dead_tops_;                                       // cancelled as the top of a pair, not yet finished
     std::vector<int64_t> work_;
     std::vector<std::pair<int, double>> zero_;
     int64_t next_ = 0;
     Stats st_;
+
+    int32_t alloc() {
+        if (!free_.empty()) { int32_t s = free_.back(); free_.pop_back(); return s; }
+        if (pool_.size() >= (size_t)INT32_MAX) throw std::overflow_error("StreamReducer: more than 2^31 live cells");
+        pool_.emplace_back();
+        return (int32_t)(pool_.size() - 1);
+    }
+    void free_slot(int32_t s) {
+        Cell& c = pool_[s];
+        c.id = -1; c.bd.clear(); c.cob.clear();
+        if (c.bd.capacity() > 64) std::vector<std::pair<int64_t, int64_t>>().swap(c.bd);
+        if (c.cob.capacity() > 64) std::vector<int64_t>().swap(c.cob);
+        free_.push_back(s);
+    }
+    bool alive(int64_t id) const { return map_.find(id) >= 0; }
+    Cell& at(int64_t id) {
+        const int32_t s = map_.find(id);
+        if (s < 0) throw std::logic_error("StreamReducer: dead cell");
+        return pool_[s];
+    }
+    void kill(int64_t id) { const int32_t s = map_.find(id); map_.erase(id); free_slot(s); }
 
     static void merge(std::vector<std::pair<int64_t, int64_t>>& v) {
         size_t w = 0;
@@ -128,36 +209,38 @@ class StreamReducer {
         auto it = std::lower_bound(c.bd.begin(), c.bd.end(), std::make_pair(face, INT64_MIN));
         return (it != c.bd.end() && it->first == face) ? it->second : 0;
     }
+    static bool has_face(const Cell& c, int64_t face) { return coef(c, face) != 0; }
     void compact(Cell& c) {      // drop dead cofaces from the list
         size_t w = 0;
-        for (int64_t r : c.cob) if (cells_.count(r)) c.cob[w++] = r;
+        for (int64_t r : c.cob) if (alive(r)) c.cob[w++] = r;
         c.cob.resize(w);
         std::sort(c.cob.begin(), c.cob.end()); c.cob.erase(std::unique(c.cob.begin(), c.cob.end()), c.cob.end());
     }
 
-    // look for a move at cell x: a collapse with x as the face, or a coreduction with x as the coface
+    // look for a move at cell x: a collapse with x as the face, a coreduction with x as the coface, or
+    // an elimination of bounded fill-in with x as the face
     void try_cell(int64_t x) {
-        auto it = cells_.find(x);
-        if (it == cells_.end()) return;
-        Cell& c = it->second;
+        const int32_t xs = map_.find(x);
+        if (xs < 0) return;
+        Cell& c = pool_[xs];
         if (c.finished && c.ncob == 1) {                    // collapse (x, t)
             compact(c);
             for (int64_t t : c.cob) {
-                const Cell& T = cells_.at(t);
+                const Cell& T = at(t);
                 int64_t e = coef(T, x);
                 if ((e == 1 || e == -1) && T.birth == c.birth) { if (cancel(x, t, e)) ++st_.collapses; return; }
             }
         }
         if (c.bd.size() == 1) {                             // coreduction (s, x)
             const int64_t s = c.bd[0].first, e = c.bd[0].second;
-            const Cell& S = cells_.at(s);
+            const Cell& S = at(s);
             if (S.finished && (e == 1 || e == -1) && S.birth == c.birth) { if (cancel(s, x, e)) ++st_.coreductions; return; }
         }
         if (c.finished && c.ncob > 1 && max_fill > 0) {     // elimination (x, t), least fill-in
             compact(c);
             int64_t best = -1, be = 0, cost = max_fill + 1;
             for (int64_t t : c.cob) {
-                const Cell& T = cells_.at(t);
+                const Cell& T = at(t);
                 int64_t e = coef(T, x);
                 if (!((e == 1 || e == -1) && T.birth == c.birth)) continue;
                 int64_t k = (int64_t)(c.ncob - 1) * (int64_t)(T.bd.size() - 1);
@@ -167,18 +250,17 @@ class StreamReducer {
         }
     }
 
-    // cancel (s, t), [t : s] = e = +-1, s finished; the moves above never need fill-in except that the
-    // general formula is applied when t has other faces (a collapse), where s has no other cofaces
-    // returns false (and changes nothing) if a coefficient would overflow int64
+    // cancel (s, t), [t : s] = e = +-1, s finished: the other cofaces r of s become r - [r : s] e t, and t
+    // leaves the boundaries of its cofaces. Returns false (and changes nothing) if a coefficient would
+    // overflow int64.
     bool cancel(int64_t s, int64_t t, int64_t e) {
-        Cell& S = cells_.at(s);
-        Cell& T = cells_.at(t);
-        compact(S);
-        // other cofaces r of s: r -= [r : s] e t, computed first so that an overflow changes nothing
+        compact(at(s));
+        const Cell& S = at(s);
+        const Cell& T = at(t);
         std::vector<std::pair<int64_t, std::vector<std::pair<int64_t, int64_t>>>> upd;
         for (int64_t r : S.cob) {
             if (r == t) continue;
-            const Cell& Rc = cells_.at(r);
+            const Cell& Rc = at(r);
             const int64_t c = coef(Rc, s);
             if (!c) continue;
             const int64_t f = c * e;                         // e = +-1
@@ -199,26 +281,25 @@ class StreamReducer {
         }
         for (auto& u : upd) {
             const int64_t r = u.first;
-            Cell& Rc = cells_.at(r);
-            std::vector<std::pair<int64_t, int64_t>>& nb = u.second;
-            for (auto& y : Rc.bd) --cells_.at(y.first).ncob;
-            for (auto& y : nb) { Cell& Y = cells_.at(y.first); ++Y.ncob; if (!std::binary_search(Rc.bd.begin(), Rc.bd.end(), std::make_pair(y.first, INT64_MIN), [](auto& a, auto& b) { return a.first < b.first; })) Y.cob.push_back(r); }
-            Rc.bd.swap(nb);
+            Cell& Rc = at(r);
+            for (auto& y : Rc.bd) --at(y.first).ncob;
+            for (auto& y : u.second) { Cell& Y = at(y.first); ++Y.ncob; if (!has_face(Rc, y.first)) Y.cob.push_back(r); }
+            Rc.bd.swap(u.second);
             work_.push_back(r);
         }
         // t leaves the boundaries of its present cofaces; future ones drop it on arrival
-        compact(T);
-        for (int64_t r : T.cob) {
-            Cell& Rc = cells_.at(r);
+        compact(at(t));
+        for (int64_t r : at(t).cob) {
+            Cell& Rc = at(r);
             Rc.bd.erase(std::remove_if(Rc.bd.begin(), Rc.bd.end(), [&](const std::pair<int64_t, int64_t>& y) { return y.first == t; }), Rc.bd.end());
             work_.push_back(r);
         }
-        if (!T.finished) dead_tops_.insert(t);
-        for (auto& y : T.bd) if (y.first != s) { --cells_.at(y.first).ncob; work_.push_back(y.first); }
-        for (auto& y : S.bd) { --cells_.at(y.first).ncob; work_.push_back(y.first); }
-        zero_.push_back({S.dim, S.birth});
-        cells_.erase(s); cells_.erase(t);
-        ++st_.pairs; st_.live = cells_.size();
+        if (!at(t).finished) dead_tops_.insert(t, 0);
+        for (auto& y : at(t).bd) if (y.first != s) { --at(y.first).ncob; work_.push_back(y.first); }
+        for (auto& y : at(s).bd) { --at(y.first).ncob; work_.push_back(y.first); }
+        zero_.push_back({at(s).dim, at(s).birth});
+        kill(s); kill(t);
+        ++st_.pairs; st_.live = map_.size();
         return true;
     }
 
