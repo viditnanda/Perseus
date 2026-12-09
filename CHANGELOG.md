@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+### Vietoris–Rips
+
+* **Faster setup and H1.** The edges come straight off the lower triangle (its order is the colex order)
+  and are radix sorted, 11 bits a pass, with float32 diameters packed above the colex index in one word;
+  cone detection runs only when maxdim ≥ 2, the only engine that uses it; and the active H1 engine keeps
+  each vertex's active edges in a list instead of scanning bitset rows. Dragon (2000 points) H≤1:
+  0.44 s / 100 MB → 0.10 s / 68 MB (RedZeD 0.14 s in-process, Ripser 1.4 s on the same machine, 2 Dec
+  2026); other Rips benchmarks unchanged or slightly faster. Output identical to 6.1 (barcodes, bad
+  primes, proofs) on the Rips benchmarks and on random, tied and two-cluster inputs, over ℚ and F₂.
+
 ## 6.1.0 (25th Nov 2026)
 
 Measured against 6.0.0 on the same 2-core machine, with identical barcodes and bad primes in every case
