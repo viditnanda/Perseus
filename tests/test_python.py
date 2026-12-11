@@ -60,6 +60,27 @@ for t in range(6):
     c = py_bars(perseus.rips(points=X, maxdim=md, threshold=0.5))
     check(f"rips square == condensed == points (n={n})", a == b == c)
 
+# cech / alpha in R^3: Python == command line (Q certificate and F_2), on a generic cloud, an integer grid
+# (maximally degenerate) and a coplanar cloud; the alpha alias; the value scales; integral homology
+_cech_inputs = [("generic", rng.random((800, 3))), ("integer grid", np.array(list(itertools.product(range(7), repeat=3)), float)),
+                ("coplanar", np.c_[rng.random((300, 2)), np.zeros(300)])]
+for name, X in _cech_inputs:
+    path = f"{TMP}/cech_{name.replace(' ', '_')}.txt"; np.savetxt(path, X)
+    for mode in ("auto", "fast"):
+        compare(f"cech {name} {mode}", perseus.cech(X, mode=mode, seed=5), ["points", path, "--filtration", "cech", "--seed", "5"], mode)
+    compare(f"cech {name} F2", perseus.cech(X, coeff=2), ["points", path, "--filtration", "cech", "--coeff", "2"])
+    compare(f"cech {name} H<=1 squared", perseus.cech(X, maxdim=1, scale="squared"), ["points", path, "--filtration", "alpha", "--maxdim", "1", "--scale", "squared"])
+X = _cech_inputs[1][1]
+r, rs, rd = perseus.alpha(X), perseus.cech(X, scale="squared"), perseus.cech(X, scale="diameter")
+check("alpha is cech", perseus.alpha is perseus.cech and py_bars(r) == py_bars(perseus.cech(X)))
+check("cech scales: squared = radius^2, diameter = 2 radius",
+      all(np.allclose(np.where(np.isinf(a), np.inf, a ** 2), b) and np.allclose(2 * a, c) for a, b, c in zip(r["barcode"], rs["barcode"], rd["barcode"])))
+check("cech integer grid: H1 bars [0.25, 0.5), H2 bars [0.5, 0.75) in squared radius",
+      set(map(tuple, rs["barcode"][1].tolist())) == {(0.25, 0.5)} and set(map(tuple, rs["barcode"][2].tolist())) == {(0.5, 0.75)})
+ri = perseus.cech(X, integral=True)
+check("cech integral homology of the whole (contractible) complex", [h["free"] for h in ri["integral"]["homology"]][:1] == [1] and all(h["free"] == 0 and not h["torsion"] for h in ri["integral"]["homology"][1:]), ri["integral"]["homology"])
+check("cech report", r["cech"]["integral_coordinates"] and r["cech"]["critical_cells"][0] == len(X) and r["cech"]["affine_dimension"] == 3, r["cech"])
+
 # a sparse cloud large enough for the automatic sparse route
 X = rng.random((3000, 3)); np.savetxt(f"{TMP}/big.txt", X)
 compare("rips 3000 points auto route", perseus.rips(points=X, maxdim=2, threshold=0.06), ["points", f"{TMP}/big.txt", "--maxdim", "2", "--threshold", "0.06"])

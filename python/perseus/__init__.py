@@ -7,6 +7,7 @@
     r["certificate"]["bad_primes"]                  # {p: {"only_over_Fp": ..., "only_over_Q": ..., ...}}
     perseus.rips(points, maxdim=2, coeff=2)         # just the F_2 barcode
     perseus.rips(points, maxdim=2, mode="fast")     # random primes: faster on torsion-heavy inputs, NOT a proof
+    perseus.cech(points3d)                          # Cech = alpha persistence in R^3 (H0-H2), certified over Q
     perseus.cubical(image), perseus.flag([(0, 1, 0.5), ...]), perseus.simplices([((0, 1, 2), 3.0), ...]), perseus.cells([...])
 
 Integral and simplicial-set inputs (see docs/TECHNIQUES.md):
@@ -26,9 +27,9 @@ the error probability ("log2_error_bound"); it is not a proof, and it says so: "
 entry, and a Python warning. An entry of "bad_primes" with "every_prime_factor_of" set applies to every
 prime factor of its key. See docs/CERTIFICATE.md.
 """
-from ._perseus import rips, flag, cells, simplices, cubical, simplicial_set, nerve, bar_construction, magnitude, laurent, pc_group, finite_group, pc_series
+from ._perseus import rips, cech, flag, cells, simplices, cubical, simplicial_set, nerve, bar_construction, magnitude, laurent, pc_group, finite_group, pc_series
 
-__all__ = ["rips", "flag", "cells", "simplices", "cubical", "simplicial_set", "nerve", "bar_construction", "magnitude", "laurent", "pc_group", "read_pcgroup", "finite_group", "read_sylow", "pc_series", "read_pcseries", "bad_primes"]
+__all__ = ["rips", "cech", "alpha", "flag", "cells", "simplices", "cubical", "simplicial_set", "nerve", "bar_construction", "magnitude", "laurent", "pc_group", "read_pcgroup", "finite_group", "read_sylow", "pc_series", "read_pcseries", "bad_primes"]
 __version__ = "6.1.0"
 
 
@@ -127,3 +128,5 @@ def read_pcseries(path):
         raise ValueError("read_pcseries: expected 'maps'")
     maps = [[int(nxt()) for _ in range(len(groups[i]["mult"]))] for i in range(len(groups) - 1)]
     return {"groups": groups, "maps": maps}
+
+alpha = cech   # in R^3 the alpha and Cech filtrations have the same barcode

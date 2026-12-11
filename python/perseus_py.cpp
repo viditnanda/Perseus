@@ -17,6 +17,7 @@
 #include "perseus/pc_maps.hpp"
 #include "perseus/laurent.hpp"
 #include "perseus/torsion.hpp"
+#include "perseus/cech3.hpp"
 #include <thread>
 #include <cmath>
 
@@ -219,6 +220,33 @@ static py::dict solve_chain(FilteredComplex C, int maxdim, bool zero_length, con
     return res;
 }
 
+// Cech / alpha filtration of points in R^3: the Morse complex over Z (valid by construction, see
+// tests/t_cech3.cpp), solved like any explicit complex; integral/image/torsion go through the reduction.
+static py::dict solve_cech(py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, const std::string& scale,
+                           bool integral, py::object image, const SolveOpts& o) {
+    if (points.ndim() != 2 || points.shape(1) != 3) throw std::invalid_argument("cech: points must be an (n, 3) array");
+    std::vector<double> xyz(points.data(), points.data() + points.size());
+    int md = std::max(0, std::min(maxdim, 2));
+    cech3::Stats cs; FilteredComplex C; cech3::Scale sc = cech3::parse_scale(scale);
+    { py::gil_scoped_release nogil; C = cech3::morse_complex(xyz, md, sc, &cs); }
+    py::dict info;
+    info["points"] = cs.input_points; info["duplicates"] = cs.duplicates; info["affine_dimension"] = cs.affine_dim;
+    info["delaunay_tetrahedra"] = cs.delaunay_tets; info["integral_coordinates"] = cs.integral;
+    info["critical_cells"] = py::make_tuple(cs.critical[0], cs.critical[1], cs.critical[2], cs.critical[3]);
+    info["exact_fallbacks"] = cs.exact_fallbacks; info["symbolic_decisions"] = cs.symbolic_decisions;
+    py::dict secs; secs["triangulate"] = cs.t_triangulate; secs["critical_cells"] = cs.t_extract; secs["exact_order"] = cs.t_order; secs["morse_complex"] = cs.t_morse;
+    info["seconds"] = secs;
+    py::dict res;
+    if (integral || !image.is_none() || o.torsion) res = solve_chain(std::move(C), md, false, "auto", true, integral, image, o);
+    else {
+        Prepared P(C); FilteredComplex().dim.swap(C.dim);
+        ExplicitBackend be(P, md, auto_direction(P, std::min(md, std::max(P.D, 0))));
+        res = solve(be, o);
+    }
+    res["cech"] = info;
+    return res;
+}
+
 // faces of a simplicial set from Python: an int y, or (y, [k1, k2, ...]) meaning s_{k1} s_{k2} ... y
 static SSimp face_from_py(py::handle f) {
     if (py::isinstance<py::int_>(f)) return make_degenerate(f.cast<int32_t>(), {});
@@ -382,6 +410,20 @@ PYBIND11_MODULE(_perseus, m) {
     }, py::arg("edges"), py::arg("vertex_births") = std::vector<double>(), py::arg("maxdim") = 1, py::arg("engine") = "auto",
        py::arg("collapse") = "auto", COMMON_ARGS,
        "Clique (flag) filtration of a weighted graph: edges as (u, v, birth); optional vertex births.");
+
+    m.def("cech", [](py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, std::string scale, bool integral, py::object image,
+                     py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target,
+                     bool torsion, std::string classify_by) {
+        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by;
+        return solve_cech(points, maxdim, scale, integral, image, o);
+    }, py::arg("points"), py::arg("maxdim") = 2, py::arg("scale") = "radius", py::arg("integral") = false, py::arg("image") = py::none(),
+       COMMON_ARGS, TORSION_ARGS,
+       "Cech persistence of a point cloud in R^3 (an (n, 3) array). In R^3 the Cech, Delaunay-Cech and alpha filtrations\n"
+       "have the same barcode, so this is also alpha persistence (perseus.alpha is the same function).\n"
+       "scale: 'radius' (default), 'squared' (r^2, GUDHI's alpha convention) or 'diameter'. maxdim <= 2.\n"
+       "Computed on the Morse complex over Z of the Cech radius function (exact predicates; no general position\n"
+       "assumed), so coeff, mode, integral, image and torsion work as for any explicit complex.\n"
+       "r['cech'] reports the triangulation, the critical cells and the timings.");
 
     m.def("cells", [](std::vector<std::tuple<int, double, std::vector<std::pair<int32_t, int64_t>>>> cells, int maxdim, bool zero_length,
                       std::string direction, bool reduce, bool integral, py::object image, py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target,

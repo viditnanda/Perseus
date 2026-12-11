@@ -15,6 +15,7 @@
 #include "perseus/sylow.hpp"
 #include "perseus/pc_maps.hpp"
 #include "perseus/laurent.hpp"
+#include "perseus/cech3.hpp"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -31,6 +32,7 @@ static const char* USAGE =
 "usage: perseus <format> <input> [<output prefix>] [options]\n"
 "\n"
 "formats:  points | distance | lower-distance | bin32 | bin64    Vietoris-Rips of a point cloud / distances\n"
+"                                                                (points in R^3 with --filtration cech: Cech / alpha)\n"
 "          flag                                                  clique filtration of a weighted graph\n"
 "          cubical | npy | cubes                                 cubical complexes (dense text, numpy, sparse)\n"
 "          simplices | cells                                     simplicial / general cell complexes\n"
@@ -60,6 +62,11 @@ static const char* USAGE =
 "  --fp p,q,...     also report the barcodes over these prime fields\n"
 "  --maxdim d       highest homological degree (Rips/flag default 1, otherwise the top dimension)\n"
 "  --threshold r    Rips/flag: ignore edges longer than r (default: enclosing radius)\n"
+"  --filtration f   points: rips (default) | cech | alpha. cech and alpha are the same filtration up to\n"
+"                   homotopy in R^3 (same barcode): points must have 3 coordinates; maxdim defaults to 2.\n"
+"                   Built as its Morse complex over Z (exact predicates, no general position assumed), so\n"
+"                   --coeff, --mode, --integral and --torsion all apply\n"
+"  --scale s        cech/alpha values: radius (default) | squared (r^2, GUDHI's alpha convention) | diameter\n"
 "  --periodic a,b   cubical/npy: periodic axes (0-based)\n"
 "  --no-classify    Q mode: list candidate primes but do not rerun to classify them\n"
 "  --zero-length    keep zero-length intervals (explicit complexes)\n"
@@ -97,7 +104,7 @@ static const char* USAGE =
 "prefix_cert.json; with --fp, prefix_F<p>_k.txt.\n";
 
 struct Opts {
-    std::string format, input, prefix, coeff, engine = "auto", print, direction = "auto", collapse = "auto";
+    std::string format, input, prefix, coeff, engine = "auto", print, direction = "auto", collapse = "auto", filtration = "rips", scale = "radius";
     std::vector<uint64_t> fp;
     std::vector<int> periodic;
     int maxdim = -1, threads = 0;
@@ -387,6 +394,8 @@ int main(int argc, char** argv) {
         else if (a == "--zero-length") o.zero = true;
         else if (a == "--threads") o.threads = std::stoi(val());
         else if (a == "--engine") o.engine = val();
+        else if (a == "--filtration") { o.filtration = val(); for (char& ch : o.filtration) ch = (char)tolower(ch); if (o.filtration != "rips" && o.filtration != "cech" && o.filtration != "alpha") { fprintf(stderr, "--filtration: rips, cech or alpha\n"); return 1; } }
+        else if (a == "--scale") o.scale = val();
         else if (a == "--direction") o.direction = val();
         else if (a == "--collapse") o.collapse = val();
         else if (a == "--print") o.print = val();
@@ -425,7 +434,22 @@ int main(int argc, char** argv) {
             for (int a : o.periodic) { if (a < 0 || a >= d) throw std::runtime_error("--periodic: axis out of range"); p[a] = true; }
             return o.periodic.empty() ? std::vector<bool>() : p;
         };
-        if (f == "points") { in.is_rips = true; in.rips = read_points(is); }
+        if (f == "points" && o.filtration != "rips") {
+            // Cech / alpha filtration of points in R^3, as its Morse complex over Z (cech3.hpp)
+            RipsInput P = read_points(is);
+            if (P.n > 0 && P.pdim != 3) { fprintf(stderr, "--filtration %s: points must have 3 coordinates (got %d)\n", o.filtration.c_str(), P.pdim); return 1; }
+            if (o.maxdim < 0) o.maxdim = 2;
+            cech3::Stats cs;
+            in.complex = cech3::morse_complex(P.pts, o.maxdim, cech3::parse_scale(o.scale), &cs);
+            if (o.maxdim > 2) o.maxdim = 2;
+            if (o.stats) fprintf(stderr, "  [cech: %zu points (%zu duplicates removed), affine dimension %d%s; %zu Delaunay tetrahedra;"
+                                         " critical cells %zu/%zu/%zu/%zu; %lld exact fallbacks, %lld symbolic decisions, %lld rewrites;"
+                                         " triangulate %.3f s, critical cells %.3f s, exact order %.3f s, Morse complex %.3f s]\n",
+                                 cs.input_points, cs.duplicates, cs.affine_dim, cs.integral ? ", integral coordinates" : "", cs.delaunay_tets,
+                                 cs.critical[0], cs.critical[1], cs.critical[2], cs.critical[3], cs.exact_fallbacks, cs.symbolic_decisions, cs.rewrites,
+                                 cs.t_triangulate, cs.t_extract, cs.t_order, cs.t_morse);
+        }
+        else if (f == "points") { in.is_rips = true; in.rips = read_points(is); }
         else if (f == "lower-distance" || f == "lower") { in.is_rips = true; in.rips = read_lower(is); }
         else if (f == "distance" || f == "matrix") { in.is_rips = true; in.rips = read_matrix(is); }
         else if (f == "bin32" || f == "bin64") { in.is_rips = true; in.rips = read_binary(o.input, f == "bin64"); }

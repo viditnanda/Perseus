@@ -1,0 +1,2485 @@
+{
+ "uniform|100000|H0-H1": {
+  "dataset": "uniform",
+  "n": 100000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 2.6378469809997114,
+   "rss_gb": 0.213792,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.6378469809997114,
+     "rss_gb": 0.213792,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 2.307546382000055,
+     "rss_gb": 0.213676,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 2.7874828610001714,
+     "rss_gb": 0.213696,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 2.487021856999945,
+   "rss_gb": 0.211528,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.1178203659997052,
+     "rss_gb": 0.211524,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.487021856999945,
+     "rss_gb": 0.211528,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.6546338860002834,
+     "rss_gb": 0.21152,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 11.064977955999893,
+   "rss_gb": 0.86828,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 12.251676803999999,
+     "rss_gb": 0.868248,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 11.064977955999893,
+     "rss_gb": 0.86828,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 10.64215337099995,
+     "rss_gb": 0.868244,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 16.82,
+   "rss_gb": 0.861388,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 16.82,
+     "rss_gb": 0.86122,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 17.42,
+     "rss_gb": 0.86134,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 16.62,
+     "rss_gb": 0.861388,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   3
+  ],
+  "Q_bad_primes": [
+   "2"
+  ],
+  "identical_to_gudhi_exact": true
+ },
+ "uniform|100000|H0-H2": {
+  "dataset": "uniform",
+  "n": 100000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 5.167880584999693,
+   "rss_gb": 0.281244,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 5.030678136999995,
+     "rss_gb": 0.281164,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 5.167880584999693,
+     "rss_gb": 0.281136,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 5.231091948000085,
+     "rss_gb": 0.281244,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 4.8514151320000565,
+   "rss_gb": 0.278756,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 4.763559286000145,
+     "rss_gb": 0.278708,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.8514151320000565,
+     "rss_gb": 0.278756,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.945394748000126,
+     "rss_gb": 0.278604,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 12.370729899999787,
+   "rss_gb": 0.867912,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 11.738524901999881,
+     "rss_gb": 0.867796,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 12.370729899999787,
+     "rss_gb": 0.867784,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 13.343408223000097,
+     "rss_gb": 0.867912,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 19.66,
+   "rss_gb": 0.845332,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 19.66,
+     "rss_gb": 0.845324,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 18.79,
+     "rss_gb": 0.845332,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 19.72,
+     "rss_gb": 0.845244,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   3,
+   0
+  ],
+  "Q_bad_primes": [
+   "2"
+  ],
+  "identical_to_gudhi_exact": true
+ },
+ "clusters|100000|H0-H1": {
+  "dataset": "clusters",
+  "n": 100000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 2.427950564999719,
+   "rss_gb": 0.2034,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.4094609909998326,
+     "rss_gb": 0.203312,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.4641688499996235,
+     "rss_gb": 0.203344,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.427950564999719,
+     "rss_gb": 0.2034,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 2.263789327000268,
+   "rss_gb": 0.203372,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.4148728590002975,
+     "rss_gb": 0.203372,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.263789327000268,
+     "rss_gb": 0.203236,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.1966781559999617,
+     "rss_gb": 0.2033,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 10.695035795999956,
+   "rss_gb": 0.859952,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 10.305553636999775,
+     "rss_gb": 0.859896,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 10.695035795999956,
+     "rss_gb": 0.859908,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 12.258736728000258,
+     "rss_gb": 0.859952,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 17.53,
+   "rss_gb": 0.85236,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 17.62,
+     "rss_gb": 0.85236,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 17.53,
+     "rss_gb": 0.852344,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 17.25,
+     "rss_gb": 0.852296,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "clusters|100000|H0-H2": {
+  "dataset": "clusters",
+  "n": 100000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 3.9610545790001197,
+   "rss_gb": 0.322908,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 3.9610545790001197,
+     "rss_gb": 0.322816,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.172447578000174,
+     "rss_gb": 0.322908,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.906110730999899,
+     "rss_gb": 0.322776,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 3.9603016910000406,
+   "rss_gb": 0.318916,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 3.7452983220000533,
+     "rss_gb": 0.31882,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.9603016910000406,
+     "rss_gb": 0.318872,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.654099717000008,
+     "rss_gb": 0.318916,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 12.435184543000105,
+   "rss_gb": 0.859292,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 12.163245835999987,
+     "rss_gb": 0.859292,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 13.014582718999918,
+     "rss_gb": 0.859244,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 12.435184543000105,
+     "rss_gb": 0.859248,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 19.16,
+   "rss_gb": 0.83634,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 19.21,
+     "rss_gb": 0.836324,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 19.16,
+     "rss_gb": 0.83634,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 17.5,
+     "rss_gb": 0.836336,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "sphere|100000|H0-H1": {
+  "dataset": "sphere",
+  "n": 100000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 1.127277277000303,
+   "rss_gb": 0.10948,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 1.108892072999879,
+     "rss_gb": 0.10948,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.1852449399998477,
+     "rss_gb": 0.109476,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.127277277000303,
+     "rss_gb": 0.109448,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 1.1169148230001156,
+   "rss_gb": 0.10936,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 1.1169148230001156,
+     "rss_gb": 0.10936,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.1188754680001693,
+     "rss_gb": 0.109304,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.0001287180002691,
+     "rss_gb": 0.109252,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 7.664267458000268,
+   "rss_gb": 0.751532,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 7.664267458000268,
+     "rss_gb": 0.751532,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 7.895907345000069,
+     "rss_gb": 0.751512,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 7.428032970000004,
+     "rss_gb": 0.751472,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 10.93,
+   "rss_gb": 0.731836,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 10.93,
+     "rss_gb": 0.731756,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 12.24,
+     "rss_gb": 0.731836,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 10.7,
+     "rss_gb": 0.731696,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "sphere|100000|H0-H2": {
+  "dataset": "sphere",
+  "n": 100000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 2.854709344999719,
+   "rss_gb": 0.265216,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.854709344999719,
+     "rss_gb": 0.265112,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.0624151290003283,
+     "rss_gb": 0.265216,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.8042116480000914,
+     "rss_gb": 0.2652,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 3.1912317690002965,
+   "rss_gb": 0.265248,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 3.1912317690002965,
+     "rss_gb": 0.265224,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.269825994000257,
+     "rss_gb": 0.265248,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.019554737999897,
+     "rss_gb": 0.26512,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 9.44213222899998,
+   "rss_gb": 0.750788,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 9.309341831999973,
+     "rss_gb": 0.7507,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 9.44213222899998,
+     "rss_gb": 0.750732,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 10.752149114000076,
+     "rss_gb": 0.750788,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 14.44,
+   "rss_gb": 0.71718,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 14.44,
+     "rss_gb": 0.71718,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 14.2,
+     "rss_gb": 0.71718,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 15.17,
+     "rss_gb": 0.717132,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "torus|100000|H0-H1": {
+  "dataset": "torus",
+  "n": 100000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 1.5528193079999255,
+   "rss_gb": 0.129188,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 1.4015110220002498,
+     "rss_gb": 0.129116,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.6282115569997586,
+     "rss_gb": 0.129092,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.5528193079999255,
+     "rss_gb": 0.129188,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 1.682114730000194,
+   "rss_gb": 0.129608,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 1.501925313999891,
+     "rss_gb": 0.129536,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.682114730000194,
+     "rss_gb": 0.12942,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.7304307260001224,
+     "rss_gb": 0.129608,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 10.527254788999926,
+   "rss_gb": 0.773896,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 10.527254788999926,
+     "rss_gb": 0.773896,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 10.534328822000134,
+     "rss_gb": 0.7738,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 9.158174010000039,
+     "rss_gb": 0.773584,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 13.02,
+   "rss_gb": 0.752404,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 13.02,
+     "rss_gb": 0.752404,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 13.46,
+     "rss_gb": 0.752084,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 12.15,
+     "rss_gb": 0.752264,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "torus|100000|H0-H2": {
+  "dataset": "torus",
+  "n": 100000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 3.727414418999615,
+   "rss_gb": 0.301848,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 3.4781689180003923,
+     "rss_gb": 0.301824,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.732556764000037,
+     "rss_gb": 0.301848,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.727414418999615,
+     "rss_gb": 0.301828,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 3.609963031999996,
+   "rss_gb": 0.301696,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 3.5208180009999523,
+     "rss_gb": 0.30168,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.609963031999996,
+     "rss_gb": 0.301696,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.7588793740001165,
+     "rss_gb": 0.301696,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 9.970419477999712,
+   "rss_gb": 0.772884,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 9.970419477999712,
+     "rss_gb": 0.772884,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 9.089830448000157,
+     "rss_gb": 0.772492,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 9.971170535000056,
+     "rss_gb": 0.772664,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 12.08,
+   "rss_gb": 0.737408,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 12.39,
+     "rss_gb": 0.737252,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 12.08,
+     "rss_gb": 0.737408,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 11.96,
+     "rss_gb": 0.73734,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "grid|97336|H0-H1": {
+  "dataset": "grid",
+  "n": 97336,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 1.8678809549996913,
+   "rss_gb": 0.17428,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 1.9289633200000935,
+     "rss_gb": 0.174236,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.8678809549996913,
+     "rss_gb": 0.174164,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.720548751000024,
+     "rss_gb": 0.17428,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 1.8643908829999418,
+   "rss_gb": 0.173912,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 1.8446221539998078,
+     "rss_gb": 0.173912,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.8643908829999418,
+     "rss_gb": 0.173908,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 1.9880247759997474,
+     "rss_gb": 0.173872,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 6.216840372000206,
+   "rss_gb": 0.748832,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 6.4738723509999545,
+     "rss_gb": 0.748832,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 6.216840372000206,
+     "rss_gb": 0.748732,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 5.411610207000194,
+     "rss_gb": 0.748724,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 8.25,
+   "rss_gb": 0.760828,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 8.32,
+     "rss_gb": 0.760616,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 7.58,
+     "rss_gb": 0.760828,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 8.25,
+     "rss_gb": 0.76078,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "grid|97336|H0-H2": {
+  "dataset": "grid",
+  "n": 97336,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 3.193947309000123,
+   "rss_gb": 0.255604,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 3.193947309000123,
+     "rss_gb": 0.25554,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.2350013710001804,
+     "rss_gb": 0.25546,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.7834144900002684,
+     "rss_gb": 0.255604,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 2.7392500070000096,
+   "rss_gb": 0.25276,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.890950488999806,
+     "rss_gb": 0.252756,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.629140062999795,
+     "rss_gb": 0.252656,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.7392500070000096,
+     "rss_gb": 0.25276,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 6.543787230000362,
+   "rss_gb": 0.77644,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 6.543787230000362,
+     "rss_gb": 0.776336,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 6.169985838999764,
+     "rss_gb": 0.77644,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 6.613272015999883,
+     "rss_gb": 0.776324,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 8.78,
+   "rss_gb": 0.775696,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 7.99,
+     "rss_gb": 0.775684,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 8.78,
+     "rss_gb": 0.775676,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 9.07,
+     "rss_gb": 0.775696,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "fcc|97556|H0-H1": {
+  "dataset": "fcc",
+  "n": 97556,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 2.3453903199997512,
+   "rss_gb": 0.298028,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.367850492999878,
+     "rss_gb": 0.298004,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.3453903199997512,
+     "rss_gb": 0.298028,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.1696400720002202,
+     "rss_gb": 0.297988,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 2.410093880000204,
+   "rss_gb": 0.298008,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.3489886469997145,
+     "rss_gb": 0.297944,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.410093880000204,
+     "rss_gb": 0.297992,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 2.416289662000054,
+     "rss_gb": 0.298008,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 23.073495457999798,
+   "rss_gb": 0.80344,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 23.073495457999798,
+     "rss_gb": 0.803352,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 24.119776667000224,
+     "rss_gb": 0.803424,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 20.920104752000043,
+     "rss_gb": 0.80344,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 7.21,
+   "rss_gb": 0.76466,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 8.19,
+     "rss_gb": 0.764516,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 6.89,
+     "rss_gb": 0.764472,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 7.21,
+     "rss_gb": 0.76466,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "fcc|97556|H0-H2": {
+  "dataset": "fcc",
+  "n": 97556,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 3.0689744979999887,
+   "rss_gb": 0.327636,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.9819343230001323,
+     "rss_gb": 0.327636,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.4054446540003482,
+     "rss_gb": 0.32746,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.0689744979999887,
+     "rss_gb": 0.327616,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 3.115414269000212,
+   "rss_gb": 0.32932,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 2.8988328069999625,
+     "rss_gb": 0.32932,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.115414269000212,
+     "rss_gb": 0.32908,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.1239769550002165,
+     "rss_gb": 0.329224,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 25.43268340700024,
+   "rss_gb": 0.862492,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 23.182874155999798,
+     "rss_gb": 0.862284,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 25.43268340700024,
+     "rss_gb": 0.862492,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 27.15946061900013,
+     "rss_gb": 0.86238,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 9.55,
+   "rss_gb": 0.7645,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 9.55,
+     "rss_gb": 0.764496,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 9.72,
+     "rss_gb": 0.7645,
+     "proof": null,
+     "bad_primes": null
+    },
+    {
+     "status": "ok",
+     "time": 8.99,
+     "rss_gb": 0.764492,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "uniform|300000|H0-H1": {
+  "dataset": "uniform",
+  "n": 300000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 8.707178981000197,
+   "rss_gb": 0.560456,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 8.707178981000197,
+     "rss_gb": 0.560456,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 8.901890133000052,
+     "rss_gb": 0.560324,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 8.637840691999827,
+     "rss_gb": 0.560352,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 8.072963905000051,
+   "rss_gb": 0.564848,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 8.072963905000051,
+     "rss_gb": 0.564824,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 7.655968174000009,
+     "rss_gb": 0.564848,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 8.24936664400002,
+     "rss_gb": 0.564668,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 40.10075021500006,
+   "rss_gb": 2.400688,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 40.10075021500006,
+     "rss_gb": 2.400688,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 66.98,
+   "rss_gb": 2.593416,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 66.98,
+     "rss_gb": 2.593416,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   4
+  ],
+  "Q_bad_primes": [
+   "2"
+  ],
+  "identical_to_gudhi_exact": true
+ },
+ "uniform|300000|H0-H2": {
+  "dataset": "uniform",
+  "n": 300000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 14.574304522999682,
+   "rss_gb": 0.7634,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 14.22953152800028,
+     "rss_gb": 0.763388,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 14.574304522999682,
+     "rss_gb": 0.763388,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 16.162978657000167,
+     "rss_gb": 0.7634,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 13.659007102000032,
+   "rss_gb": 0.763412,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 13.038633836999907,
+     "rss_gb": 0.763412,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 14.347443437999573,
+     "rss_gb": 0.763372,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 13.659007102000032,
+     "rss_gb": 0.763384,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 43.78987076900012,
+   "rss_gb": 2.400692,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 43.78987076900012,
+     "rss_gb": 2.400692,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 57.91,
+   "rss_gb": 2.502928,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 57.91,
+     "rss_gb": 2.502928,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   4,
+   0
+  ],
+  "Q_bad_primes": [
+   "2"
+  ],
+  "identical_to_gudhi_exact": true
+ },
+ "clusters|300000|H0-H1": {
+  "dataset": "clusters",
+  "n": 300000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 6.295910315000583,
+   "rss_gb": 0.563228,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 6.275462341000093,
+     "rss_gb": 0.563224,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 6.295910315000583,
+     "rss_gb": 0.563228,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 6.812079003999315,
+     "rss_gb": 0.56322,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 7.541748917999939,
+   "rss_gb": 0.563164,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 7.964571006000369,
+     "rss_gb": 0.563164,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 7.541748917999939,
+     "rss_gb": 0.563084,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 6.1578048159999526,
+     "rss_gb": 0.5631,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 32.75922036999964,
+   "rss_gb": 2.41918,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 32.75922036999964,
+     "rss_gb": 2.41918,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 60.36,
+   "rss_gb": 2.569676,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 60.36,
+     "rss_gb": 2.569676,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "clusters|300000|H0-H2": {
+  "dataset": "clusters",
+  "n": 300000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 16.26368798600015,
+   "rss_gb": 0.921036,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 16.26368798600015,
+     "rss_gb": 0.921036,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 16.607831206999435,
+     "rss_gb": 0.921032,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 15.951290154999697,
+     "rss_gb": 0.920988,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 16.41165096200075,
+   "rss_gb": 0.921044,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 17.69440046299951,
+     "rss_gb": 0.921044,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 16.025895457999468,
+     "rss_gb": 0.921028,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 16.41165096200075,
+     "rss_gb": 0.92104,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 43.05634799800009,
+   "rss_gb": 2.392896,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 43.05634799800009,
+     "rss_gb": 2.392896,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 55.6,
+   "rss_gb": 2.489764,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 55.6,
+     "rss_gb": 2.489764,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "sphere|300000|H0-H1": {
+  "dataset": "sphere",
+  "n": 300000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 3.600324095999895,
+   "rss_gb": 0.260232,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 3.600324095999895,
+     "rss_gb": 0.2601,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.4090478289999737,
+     "rss_gb": 0.260112,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.111617200999717,
+     "rss_gb": 0.260232,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 3.896231600999272,
+   "rss_gb": 0.262232,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 4.208308072000364,
+     "rss_gb": 0.262232,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.896231600999272,
+     "rss_gb": 0.262024,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 3.5674823800000013,
+     "rss_gb": 0.262076,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 28.677033149000636,
+   "rss_gb": 2.209752,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 28.677033149000636,
+     "rss_gb": 2.209752,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 42.2,
+   "rss_gb": 2.172024,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 42.2,
+     "rss_gb": 2.172024,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "sphere|300000|H0-H2": {
+  "dataset": "sphere",
+  "n": 300000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 10.193533012999978,
+   "rss_gb": 0.700764,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 10.193533012999978,
+     "rss_gb": 0.70066,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 10.203950439000437,
+     "rss_gb": 0.700684,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 9.81918634700014,
+     "rss_gb": 0.700764,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 9.835104589000366,
+   "rss_gb": 0.700692,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 9.835104589000366,
+     "rss_gb": 0.700692,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 9.857122841000091,
+     "rss_gb": 0.70068,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 8.9446499149999,
+     "rss_gb": 0.700684,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 31.610260079999534,
+   "rss_gb": 2.209676,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 31.610260079999534,
+     "rss_gb": 2.209676,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 45.07,
+   "rss_gb": 2.141064,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 45.07,
+     "rss_gb": 2.141064,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "torus|300000|H0-H1": {
+  "dataset": "torus",
+  "n": 300000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 4.550276916000257,
+   "rss_gb": 0.32304,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 5.226684029000353,
+     "rss_gb": 0.32304,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.550276916000257,
+     "rss_gb": 0.323032,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.5326537849996384,
+     "rss_gb": 0.322908,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 4.655241292000028,
+   "rss_gb": 0.323,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 4.699001291000059,
+     "rss_gb": 0.322996,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.655241292000028,
+     "rss_gb": 0.322916,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 4.394827678999718,
+     "rss_gb": 0.323,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 27.69011355099974,
+   "rss_gb": 2.23022,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 27.69011355099974,
+     "rss_gb": 2.23022,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 39.85,
+   "rss_gb": 2.195128,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 39.85,
+     "rss_gb": 2.195128,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "torus|300000|H0-H2": {
+  "dataset": "torus",
+  "n": 300000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 10.911438191000343,
+   "rss_gb": 0.699264,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 11.825566037000499,
+     "rss_gb": 0.699264,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 10.911438191000343,
+     "rss_gb": 0.699248,
+     "proof": true,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 10.77859762999924,
+     "rss_gb": 0.69926,
+     "proof": true,
+     "bad_primes": []
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 11.76716795900029,
+   "rss_gb": 0.699232,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 10.849341101999926,
+     "rss_gb": 0.699196,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 11.76716795900029,
+     "rss_gb": 0.699232,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 11.889875085000313,
+     "rss_gb": 0.699232,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "ok",
+   "median_s": 33.2300230360006,
+   "rss_gb": 2.230164,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 33.2300230360006,
+     "rss_gb": 2.230164,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "ok",
+   "median_s": 44.38,
+   "rss_gb": 2.165316,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 44.38,
+     "rss_gb": 2.165316,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   0,
+   0
+  ],
+  "Q_bad_primes": [],
+  "identical_to_gudhi_exact": true
+ },
+ "uniform|1000000|H0-H1": {
+  "dataset": "uniform",
+  "n": 1000000,
+  "maxdim": 1,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 34.88355893100015,
+   "rss_gb": 1.615288,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 33.04132022500016,
+     "rss_gb": 1.601508,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 34.88355893100015,
+     "rss_gb": 1.6016,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 38.995325945999866,
+     "rss_gb": 1.615288,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 33.228225529000156,
+   "rss_gb": 1.575624,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 35.140686417000325,
+     "rss_gb": 1.575524,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 33.228225529000156,
+     "rss_gb": 1.575624,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 29.749494790000426,
+     "rss_gb": 1.575464,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "out of memory",
+   "median_s": null,
+   "rss_gb": 6.043012,
+   "runs": [
+    {
+     "status": "out of memory",
+     "time": null,
+     "rss_gb": 6.043012,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "out of memory",
+   "median_s": null,
+   "rss_gb": 6.042788,
+   "runs": [
+    {
+     "status": "out of memory",
+     "time": null,
+     "rss_gb": 6.042788,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   16
+  ],
+  "Q_bad_primes": [
+   "2"
+  ]
+ },
+ "uniform|1000000|H0-H2": {
+  "dataset": "uniform",
+  "n": 1000000,
+  "maxdim": 2,
+  "perseus_Q": {
+   "status": "ok",
+   "median_s": 64.59573886100043,
+   "rss_gb": 2.43814,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 66.36114222099968,
+     "rss_gb": 2.437524,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 63.39736275099949,
+     "rss_gb": 2.43796,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    },
+    {
+     "status": "ok",
+     "time": 64.59573886100043,
+     "rss_gb": 2.43814,
+     "proof": true,
+     "bad_primes": [
+      "2"
+     ]
+    }
+   ]
+  },
+  "perseus_F2": {
+   "status": "ok",
+   "median_s": 59.97547410400057,
+   "rss_gb": 2.438116,
+   "runs": [
+    {
+     "status": "ok",
+     "time": 59.97547410400057,
+     "rss_gb": 2.437984,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 56.38744680200034,
+     "rss_gb": 2.438104,
+     "proof": null,
+     "bad_primes": []
+    },
+    {
+     "status": "ok",
+     "time": 60.17699424700004,
+     "rss_gb": 2.438116,
+     "proof": null,
+     "bad_primes": []
+    }
+   ]
+  },
+  "gudhi_py": {
+   "status": "out of memory",
+   "median_s": null,
+   "rss_gb": 6.194768,
+   "runs": [
+    {
+     "status": "out of memory",
+     "time": null,
+     "rss_gb": 6.194768,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "gudhi_cpp": {
+   "status": "out of memory",
+   "median_s": null,
+   "rss_gb": 6.194576,
+   "runs": [
+    {
+     "status": "out of memory",
+     "time": null,
+     "rss_gb": 6.194576,
+     "proof": null,
+     "bad_primes": null
+    }
+   ]
+  },
+  "Q_bars_differing_from_F2": [
+   0,
+   16,
+   0
+  ],
+  "Q_bad_primes": [
+   "2"
+  ]
+ }
+}
