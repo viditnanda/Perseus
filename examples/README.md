@@ -1,6 +1,6 @@
 # Getting started with Perseus: examples
 
-Nine short examples, each in two forms: a shell script for the command-line program (`cli/`) and a Python
+Ten short examples, each in two forms: a shell script for the command-line program (`cli/`) and a Python
 script for the `perseus` module (`python/`). They print what they compute and say what to look for. Every
 input they read is in `data/`, and each runs in a second or two.
 
@@ -15,6 +15,7 @@ input they read is in `data/`, and each runs in a second or two.
 | 07 | [magnitude homology](python/07_magnitude.py) ([cli](cli/07_magnitude.sh)) | MH_{k,l} of graphs over Z, with torsion |
 | 08 | [Laurent coefficients](python/08_laurent.py) ([cli](cli/08_laurent.sh)) | chain complexes over Z[t, t⁻¹]: the trefoil's Alexander polynomial, bad irreducibles, integral content |
 | 09 | [finite groups](python/09_finite_groups.py) ([cli](cli/09_finite_groups.sh)) | H_*(G; Z) and mod-p cohomology rings (a pc group, A₅ through its Sylow subgroups), persistence along a series |
+| 10 | [Čech and alpha](python/10_cech.py) ([cli](cli/10_cech.sh)) | Čech (= alpha) persistence of a noisy torus in R³; value scales; the Morse complex behind it |
 
 ## Running them
 

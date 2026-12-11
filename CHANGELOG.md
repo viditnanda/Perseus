@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Čech and alpha persistence in R³ (new)
+
+* **`--filtration cech` / `alpha`** on `points` input, and `perseus.cech` / `perseus.alpha` in Python: Čech
+  persistence of a point cloud in R³ through H2 (in R³ alpha has the same barcode). Values by `--scale radius`
+  (default), `squared` (GUDHI's alpha values) or `diameter`.
+* Perseus triangulates the points itself (Bowyer–Watson with BRIO, Shewchuk's exact predicates, one
+  lexicographic symbolic perturbation for every predicate), keeps the critical simplices of the Čech radius
+  function and hands their Morse complex over Z to the explicit engine. So the Q barcode, its bad primes,
+  `--coeff p`, `--integral`, `--image` and `--torsion` all apply. Filtration values are ordered exactly.
+  Cospherical, coplanar, collinear and repeated points are handled. Code: `include/perseus/cech3.hpp`; methods
+  and credits: `docs/TECHNIQUES.md` §1.16–1.21 and §4.9.
+* Tested against a brute-force Čech complex over F₂, F₃ and Q on generic and degenerate inputs
+  (`make test-cech`, also in CI), and against GUDHI's exact alpha complex on every benchmark input up to
+  300,000 points (`bench/vs_gudhi_cech.py`): the F₂ barcodes are identical.
+* New example `examples/*/10_cech.*` (a noisy torus).
+
 ### Vietoris–Rips
 
 * **Faster setup and H1.** The edges come straight off the lower triangle (its order is the colex order)
