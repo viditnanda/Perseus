@@ -9,6 +9,7 @@
 // a relative filter, and the exact predicate otherwise. Exact determinants use expansions (cech3.hpp) and a
 // subset recursion (Laplace along rows), m 2^(m-1) products for an m x m matrix.
 #pragma once
+#include "ring.hpp"
 #include "cech3.hpp"
 #include <vector>
 #include <unordered_map>
@@ -149,6 +150,42 @@ private:
         if (!INTG) return;
         XI.resize((size_t)n * d); for (size_t i = 0; i < (size_t)n * d; ++i) XI[i] = (int64_t)X[i];
         Mbound = 2 * mx;   // bound on a coordinate difference
+        // Hadamard: every determinant the lifted test, the orientation test and their cofactors take has
+        // absolute value at most the product of its row norms; below 2^60 one residue modulo a 62-bit prime
+        // determines it (detmod), which is several times faster than Bareiss in __int128
+        double g = (double)d * Mbound * Mbound, row = std::sqrt(g + g * g + 1.0);
+        MOD = (d + 1) * std::log2(row) < 60;
+    }
+    bool MOD = false;
+    // small integers (|x| < p) to Montgomery form: one reduction, no division
+    static Mont<uint64_t, 1>::T mont_small(const Mont<uint64_t, 1>& R, int64_t x) {
+        Mont<uint64_t, 1>::T t; uint64_t v = x >= 0 ? (uint64_t)x : R.m[0] - (uint64_t)(-x);
+        t.v[0] = R.redc((u128)v * R.r2[0], 0); return t;
+    }
+
+    // exact determinant from its residue modulo p = 2^62 - 57 (prime), valid when |det| < 2^60 (MOD)
+    static I128 detmod(const std::vector<I128>& A, int m) {
+        static const Mont<uint64_t, 1> R({4611686018427387847ULL});
+        typedef Mont<uint64_t, 1>::T T;
+        static thread_local std::vector<T> Mv; Mv.resize((size_t)m * m); T* M = Mv.data();
+        for (int i = 0; i < m * m; ++i) M[i] = mont_small(R, (int64_t)A[i]);
+        T mult = R.one(); bool neg = false;
+        for (int c = 0; c < m; ++c) {
+            int piv = -1; for (int r = c; r < m; ++r) if (!R.is_zero(M[r * m + c])) { piv = r; break; }
+            if (piv < 0) return 0;
+            if (piv != c) { for (int j = 0; j < m; ++j) std::swap(M[piv * m + j], M[c * m + j]); neg = !neg; }
+            const T pc = M[c * m + c];
+            for (int r = c + 1; r < m; ++r) {
+                const T f = M[r * m + c]; if (R.is_zero(f)) continue;
+                for (int j = c + 1; j < m; ++j) M[r * m + j] = R.add(R.mul(M[r * m + j], pc), R.neg(R.mul(f, M[c * m + j])));
+                mult = R.mul(mult, pc);       // row r was scaled by pc
+            }
+        }
+        T det = R.one(); for (int c = 0; c < m; ++c) det = R.mul(det, M[c * m + c]);
+        det = R.mul(det, R.inv(mult));
+        uint64_t v; R.residues(det, &v);
+        I128 x = v > (4611686018427387847ULL >> 1) ? (I128)v - (I128)4611686018427387847ULL : (I128)v;
+        return neg ? -x : x;
     }
     // the integer route is safe if (k+1)! (d M^2)^(k+1) k^2 < 2^120
     bool int_ok(int k) const {
@@ -177,7 +214,55 @@ private:
         double row = std::sqrt((double)d * Mbound * Mbound + std::pow(d * Mbound * Mbound, 2.0) + 1.0);
         return (d + 1) * std::log2(row) + 0.5 * (d + 1) * std::log2((double)d + 1) < 118;
     }
+    // inside_int modulo p = 2^62 - 57 when Hadamard bounds put every quantity below 2^60; else -2 (not decided)
+    int inside_mod(const int* vs, int k, int x) {
+        static const Mont<uint64_t, 1> R({4611686018427387847ULL});
+        typedef Mont<uint64_t, 1>::T T;
+        const int64_t* A = &XI[(size_t)vs[0] * d];
+        int64_t u[16][16], G[16][16], g[16], yy = 0;
+        if (k > 15 || d > 16) return -2;
+        for (int j = 0; j < k; ++j) { const int64_t* B = &XI[(size_t)vs[j + 1] * d]; for (int c = 0; c < d; ++c) u[j][c] = B[c] - A[c]; }
+        for (int j = 0; j < k; ++j) for (int l = 0; l < k; ++l) { int64_t z = 0; for (int c = 0; c < d; ++c) z += u[j][c] * u[l][c]; G[j][l] = z; }
+        const int64_t* Y = &XI[(size_t)x * d];
+        for (int l = 0; l < k; ++l) g[l] = 0;
+        for (int c = 0; c < d; ++c) { int64_t y = Y[c] - A[c]; yy += y * y; for (int l = 0; l < k; ++l) g[l] += u[l][c] * y; }
+        // bounds: |det| <= prod of row norms; every adjugate entry <= that product too (each row norm >= 1)
+        double P = 1, gs = 0, Gd = 0;
+        for (int j = 0; j < k; ++j) { double r = 0; for (int l = 0; l < k; ++l) r += (double)G[j][l] * G[j][l]; P *= std::max(1.0, std::sqrt(r)); gs += std::fabs((double)g[j]); Gd = std::max(Gd, std::fabs((double)G[j][j])); }
+        const double hb = gs * P, Fb = P * (double)yy + k * hb * Gd, lim = 1.15e18;    // 2^60
+        if (!(P < lim && hb + P < lim && Fb < lim)) return -2;
+        st.exact_insphere++;
+        // det and G^{-1} modulo p (Gauss-Jordan); adj = det G^{-1}
+        T M[16][32]; for (int j = 0; j < k; ++j) for (int l = 0; l < 2 * k; ++l) M[j][l] = l < k ? mont_small(R, G[j][l]) : (l - k == j ? R.one() : R.zero());
+        T det = R.one();
+        for (int c = 0; c < k; ++c) {
+            int piv = -1; for (int r = c; r < k; ++r) if (!R.is_zero(M[r][c])) { piv = r; break; }
+            if (piv < 0) return -2;                                 // degenerate simplex: not expected here
+            if (piv != c) { for (int l = 0; l < 2 * k; ++l) std::swap(M[piv][l], M[c][l]); det = R.neg(det); }
+            det = R.mul(det, M[c][c]); T iv = R.inv(M[c][c]);
+            for (int l = 0; l < 2 * k; ++l) M[c][l] = R.mul(M[c][l], iv);
+            for (int r = 0; r < k; ++r) if (r != c && !R.is_zero(M[r][c])) { T f = M[r][c]; for (int l = 0; l < 2 * k; ++l) M[r][l] = R.add(M[r][l], R.neg(R.mul(f, M[c][l]))); }
+        }
+        auto val = [&](T a) { uint64_t v; R.residues(a, &v); return v > (4611686018427387847ULL >> 1) ? (I128)v - (I128)4611686018427387847ULL : (I128)v; };
+        T h[16]; T t = R.zero(), sumAll = R.zero();
+        for (int l = 0; l < k; ++l) {
+            T s2 = R.zero(); for (int j = 0; j < k; ++j) s2 = R.add(s2, R.mul(mont_small(R, g[j]), M[j][k + l]));
+            s2 = R.mul(s2, det);
+            h[l] = s2; t = R.add(t, R.mul(s2, mont_small(R, G[l][l]))); sumAll = R.add(sumAll, s2);
+        }
+        I128 F = val(R.add(R.mul(det, mont_small(R, yy)), R.neg(t)));
+        if (F != 0) return sgn128(F);
+        st.symbolic++;
+        std::pair<int, I128> co[18]; int nc = 0;
+        co[nc++] = {x, val(det)};
+        for (int l = 0; l < k; ++l) co[nc++] = {vs[l + 1], -val(h[l])};
+        co[nc++] = {vs[0], val(R.add(sumAll, R.neg(det)))};
+        std::sort(co, co + nc, [](const std::pair<int, I128>& a, const std::pair<int, I128>& b) { return a.first > b.first; });
+        for (int i = 0; i < nc; ++i) if (co[i].second != 0) return sgn128(co[i].second);
+        return 0;
+    }
     int inside_int(const int* vs, int k, int x) {
+        { int r = inside_mod(vs, k, x); if (r != -2) return r; }
         st.exact_insphere++;
         const int64_t* A = &XI[(size_t)vs[0] * d];
         std::vector<I128> u((size_t)k * d), G((size_t)k * k), adj((size_t)k * k), sub;
@@ -211,7 +296,7 @@ private:
         std::vector<I128> M((size_t)d * d); const int64_t* A = &XI[(size_t)F[0] * d];
         for (int i = 0; i < d - 1; ++i) for (int c = 0; c < d; ++c) M[(size_t)i * d + c] = XI[(size_t)F[i + 1] * d + c] - A[c];
         for (int c = 0; c < d; ++c) M[(size_t)(d - 1) * d + c] = XI[(size_t)y * d + c] - A[c];
-        st.exact_orient++; return sgn128(bareiss(M, d));
+        st.exact_orient++; return sgn128(MOD ? detmod(M, d) : bareiss(M, d));
     }
 
     // Top simplices (k = d), integers: the lifted test. With rows (p - x, |p - x|^2 + δ_p, 1) for p in σ and
@@ -223,7 +308,7 @@ private:
         const int64_t* Xx = &XI[(size_t)x * d];
         if (drop < 0) {      // Λ0 = ± det[(p - x), |p - x|^2] over p in σ (expanded along the x row)
             for (int r = 0; r <= d; ++r) { const int64_t* Pp = &XI[(size_t)vs[r] * d]; I128 q = 0; for (int c = 0; c < d; ++c) { I128 z = Pp[c] - Xx[c]; M[(size_t)r * m + c] = z; q += z * z; } M[(size_t)r * m + d] = q; }
-            return bareiss(M, m);
+            return MOD ? detmod(M, m) : bareiss(M, m);
         }
         // rows (q - x, 1) for q in σ ∪ {x} without the dropped one (d+1 rows; x's row is (0, 1))
         int r = 0;
@@ -233,12 +318,12 @@ private:
             else for (int c = 0; c < d; ++c) M[(size_t)r * m + c] = 0;
             M[(size_t)r * m + d] = 1; ++r;
         }
-        return bareiss(M, m);
+        return MOD ? detmod(M, m) : bareiss(M, m);
     }
     int orientO(const int* vs) {      // sign of det[(v_i - v_0)] (exact, integers)
         std::vector<I128> M((size_t)d * d); const int64_t* A = &XI[(size_t)vs[0] * d];
         for (int i = 0; i < d; ++i) for (int c = 0; c < d; ++c) M[(size_t)i * d + c] = XI[(size_t)vs[i + 1] * d + c] - A[c];
-        return sgn128(bareiss(M, d));
+        return sgn128(MOD ? detmod(M, d) : bareiss(M, d));
     }
     // sign of Λ as a polynomial in δ (Λ0, else the cofactor of the highest-ranked point with a nonzero one);
     // Λ0 = (-1)^? det over σ: the expansion sign along the x row (index d+1, column d+1) is (+1) for that entry
@@ -314,7 +399,18 @@ private:
         if (std::fabs(side) > 1e-12 * err * (d + 2)) return side > 0;
         int sp = (INTG && int_ok(d)) ? orient_int(F, p) : orient_with_point(F, P(p));
         if (sp != 0) return sp != hsign[s];
-        return inside_exact(F, d - 1, p) < 0;     // on the hull hyperplane: inside the ball of the facet
+        // on the hull hyperplane: inside the ball of the facet. For p on aff F, its power with respect to the
+        // circumsphere of F in aff F equals its power with respect to the circumsphere of F ∪ {y} (y the far
+        // vertex of the finite neighbour), a d-dimensional lifted test; only exact zeros need the perturbation
+        // scheme of the (d-1)-dimensional test
+        if (MOD && d >= 2 && int_ok_lifted()) {
+            int nb = Nb[(size_t)s * (d + 1) + inf], y = -1;
+            for (int i = 0; i <= d; ++i) { int w = V[(size_t)nb * (d + 1) + i]; bool inF = false; for (int j = 0; j < d; ++j) if (F[j] == w) inF = true; if (!inF) y = w; }
+            int vs2[17]; for (int j = 0; j < d; ++j) vs2[j] = F[j]; vs2[d] = y;
+            I128 L0 = lifted_det(vs2, p, -1);
+            if (L0 != 0) { calibrate(); st.exact_insphere++; return sF * sgn128(L0) * hsign[s] < 0; }
+        }
+        return inside_exact(F, d - 1, p) < 0;
     }
     // the hull hyperplane of infinite simplex s (filter data), oriented so that the inner side is negative
     void hyperplane(int s, int inf, const int* F) {

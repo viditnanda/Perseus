@@ -18,7 +18,7 @@ if md + 1 < X.shape[1]: st.prune_above_dimension(md + 1)
 st.compute_persistence(homology_coeff_field=2); t = time.perf_counter() - t0
 with open(sys.argv[4], 'w') as f:
     for k in range(md + 1):
-        for b, d in st.persistence_intervals_in_dimension(k): f.write(f"{k} {b!r} {d!r}\n")
+        for b, d in st.persistence_intervals_in_dimension(k): f.write(f"{k} {float(b)!r} {float(d)!r}\n")
 print(f"{t:.3f} {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.2f}")
 '''
 def run(cmd, timeout=1800):
@@ -65,8 +65,11 @@ for spec in sys.argv[1:]:
     kind, n, d, md = spec.split(); n, d, md = int(n), int(d), int(md)
     X = data(kind, n, d); txt = f'/tmp/vgr_{kind}_{n}_{d}.txt'; np.savetxt(txt, X, fmt='%.17g')
     row = {}
-    for prec in ('fast', 'safe'): row['gudhi ' + prec], _ = gudhi_run(txt, md, prec)
-    row['gudhi exact'], G = gudhi_run(txt, md, 'exact')
+    GB = {}
+    for prec in ('fast', 'safe', 'exact'): row['gudhi ' + prec], GB[prec] = gudhi_run(txt, md, prec)
+    G = GB['exact']
+    for prec in ('fast', 'safe'):
+        if G is not None and GB[prec] is not None: row[f'GUDHI {prec} = exact'] = 'yes' if same(GB[prec], G, md) else 'NO'
     row['perseus Q'], _, eng = perseus_run(txt, md, 'Q')
     row['perseus F2'], P, _ = perseus_run(txt, md, '2')
     row['engine'] = eng

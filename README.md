@@ -607,7 +607,7 @@ The current tree passes all of them.
 
 ## Limitations and roadmap
 
-* Čech and alpha persistence are for points in R³ only (H0–H2). On large clouds building the Morse complex takes most of the time, not the reduction.
+* Čech and alpha persistence: H0–H3 (H0–H2 in R³). On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius, where the enumeration of critical cells is expensive (500 points on a 2-sphere in R^10 through H2: about 2.5 minutes).
 * Dense Rips inputs (distance matrices) are still n × n; point clouds and graphs go through the sparse route when it pays.
 * Classifying many candidate primes dominates on torsion-heavy inputs. On explicit complexes the small candidates are settled in batches by Howell sweeps when that is cheaper (2.2–6× faster on the benchmarks above). Candidates of at least 2^63 are still one run each, and implicit Rips and cubical inputs still rerun every candidate.
 * Laurent coefficients cover Q(t), Q[t, t^-1], its residue fields and F_p(t), F_p[t, t^-1], not Z[t, t^-1] itself; images over Q[t, t^-1] are not computed yet. Finite twisted coefficients (Z[t]/(t^n − 1), for Milnor fibres) are planned.

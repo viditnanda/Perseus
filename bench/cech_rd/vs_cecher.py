@@ -28,8 +28,9 @@ def cecher_bars(out, md):
 def our_bars(prefix, md):
     out = {}
     for k in range(md + 1):
-        fn = f"{prefix}_h{k}.txt"; A = np.loadtxt(fn).reshape(-1, 2) if os.path.exists(fn) and os.path.getsize(fn) else np.zeros((0, 2))
-        out[k] = [(np.sqrt(a), np.sqrt(b)) for a, b in A if not b <= a]       # squared radii -> radii
+        fn = f"{prefix}_{k}.txt"
+        A = [] if not (os.path.exists(fn) and os.path.getsize(fn)) else [tuple((float('inf') if v in ('inf', '-1') else float(v)) for v in l.split()[:2]) for l in open(fn) if l.strip() and not l.startswith('#')]
+        out[k] = [(a, b) for a, b in A if not b <= a]
     return out
 def same(A, B, tol=6e-6):
     # bar-by-bar matching: each bar of A to an unused bar of B whose birth and death agree to 'tol'
@@ -62,17 +63,20 @@ for kind, n, d, md in specs:
         row['cecher'] = 'timeout' if r is None else (f"{r['secs']:.2f}" if r['rc'] == 0 else f"failed rc={r['rc']}")
         cb = cecher_bars(r['out'], md) if r and r['rc'] == 0 else None
         open(cfile, 'w').write(r['out'] if r and r['rc'] == 0 else '')
-    engines = [('auto', [f'{P}/cech_auto', fb, str(md), '/tmp/vc_a'])]
+    PB = '/home/claude/perseus/perseus'
+    engines = [('perseus F2', [PB, 'points', txt, '/tmp/vc_a', '--filtration', 'cech', '--maxdim', str(md), '--coeff', '2', '--stats', '--threads', '1']),
+               ('perseus Q', [PB, 'points', txt, '/tmp/vc_q', '--filtration', 'cech', '--maxdim', str(md), '--stats', '--threads', '1'])]
     for name, cmd in engines:
+        pre = cmd[3]
         for k in range(md + 1):
-            fn = f"{cmd[-1]}_h{k}.txt"
+            fn = f"{pre}_{k}.txt"
             if os.path.exists(fn): os.remove(fn)
         r = run(cmd, 900)
         if r is None: row[name] = 'timeout'; continue
         if r['rc'] != 0: row[name] = f"failed rc={r['rc']}"; continue
-        ob = our_bars(cmd[-1], md); s = f"{r['secs']:.2f}"
-        if cb is not None:
+        ob = our_bars(pre, md); s = f"{r['secs']:.2f}"
+        if cb is not None and 'F2' in name:
             chk = [same(ob[k], cb[k]) for k in range(md + 1)]; ok = all(c[0] for c in chk); s += '' if ok else ' (DIFFERS ' + ';'.join(f'H{k}:{len(ob[k])}/{len(cb[k])} miss {c[1]},{c[2]}' for k, c in enumerate(chk)) + ')'
-        m = re.search(r'engine: ([^|]*)', r['err']); row[name] = s + (' [' + m.group(1).strip() + ']' if m else '')
+        m = re.findall(r'engine (delaunay|lazy|explicit)', r['err']); row[name] = s + (' [' + ' -> '.join(m) + ']' if m else '')
     res[key] = row; json.dump(res, open('/tmp/vs_cecher.json', 'w'), indent=1)
     print(key, row, flush=True)

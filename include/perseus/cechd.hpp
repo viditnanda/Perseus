@@ -860,12 +860,24 @@ private:
         for (size_t i = 0; i < all.size();) {
             size_t j = i + 1;
             while (j < all.size() && A(all[j]).approx <= A(all[j - 1]).approx * (1 + 1e-9) + 1e-300) ++j;
-            if (j - i > 1) std::stable_sort(all.begin() + i, all.begin() + j, [&](const std::pair<int, int>& x, const std::pair<int, int>& y) { return cmp_balls(A(x).v, A(x).cnt, A(y).v, A(y).cnt) < 0; });
-            for (size_t a = i; a < j; ++a) {       // one double per exact value, nondecreasing
-                double v = A(all[a]).approx;
-                if (a > i && cmp_exact(A(all[a - 1]), A(all[a])) == 0) v = A(all[a - 1]).val;
-                if (a > 0) v = std::max(v, A(all[a - 1]).val);
-                A(all[a]).val = v;
+            if (j - i == 1) { double v = A(all[i]).approx; if (i > 0) v = std::max(v, A(all[i - 1]).val); A(all[i]).val = v; i = j; continue; }
+            // a run of nearly equal values: exact values (once each), sorted exactly. Cells of equal value keep
+            // any order: the barcode, and the validity of the filtered complex (faces have lower dimension),
+            // do not depend on it.
+            detail::Scope scope;
+            const size_t m = j - i;
+            std::vector<EX> num(m), den(m);
+            for (size_t a = 0; a < m; ++a) exact_value(A(all[i + a]), num[a], den[a]);
+            auto cmpv = [&](size_t x, size_t y) { detail::Scope s2; return detail::esign((num[x] * den[y] - num[y] * den[x]).e); };
+            std::vector<size_t> ix(m); std::iota(ix.begin(), ix.end(), 0);
+            std::stable_sort(ix.begin(), ix.end(), [&](size_t x, size_t y) { return cmpv(x, y) < 0; });
+            std::vector<std::pair<int, int>> seg(m); for (size_t a = 0; a < m; ++a) seg[a] = all[i + ix[a]];
+            for (size_t a = 0; a < m; ++a) {       // one double per exact value, nondecreasing
+                all[i + a] = seg[a];
+                double v = A(all[i + a]).approx;
+                if (a > 0 && cmpv(ix[a - 1], ix[a]) == 0) v = A(all[i + a - 1]).val;
+                if (i + a > 0) v = std::max(v, A(all[i + a - 1]).val);
+                A(all[i + a]).val = v;
             }
             i = j;
         }
