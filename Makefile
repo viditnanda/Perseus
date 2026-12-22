@@ -41,9 +41,11 @@ test-chain: tests/t_chain.cpp tests/t_magnitude.cpp tests/t_laurent.cpp tests/t_
 
 # Cech / alpha filtrations in R^3 against a brute-force Cech complex over F_2, F_3 and Q (generic, lattice,
 # cospherical, coplanar, collinear and duplicated inputs), d o d = 0 over Z, invariances
-test-cech: tests/t_cech3.cpp $(HDR)
+test-cech: tests/t_cech3.cpp tests/t_cechd.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_cech3.cpp -o t_cech3
 	./t_cech3 60
+	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_cechd.cpp -o t_cechd
+	./t_cechd 6
 
 test-rips-components: tests/t_rips_components.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -pthread $(INC) $< -o t_rips_components

@@ -161,7 +161,8 @@ class Builder {
 public:
     Stats st;
     struct BudgetExceeded : std::runtime_error { BudgetExceeded() : std::runtime_error("cech lazy: a column exceeded its budget") {} };
-    long long columnBudget = -1;   // lazy engine: evaluations one column may spend before giving up (-1: no limit)
+    long long columnBudget = -1;   // lazy engine, degree 1: evaluations one column may spend before giving up (-1: no limit)
+    long long heapCap = -1;        // lazy engine, any degree: entries the heaps of one column may hold (-1: no limit)
     bool dbg_ = std::getenv("CECH_DEBUG") != nullptr, dbg2_ = std::getenv("CECH_DEBUG2") != nullptr, colstats_ = std::getenv("CECH_COLSTATS") != nullptr;   // read once
     ~Builder() { if (!DM.empty() && Orth<FD>::dist_matrix() == DM.data()) Orth<FD>::dist_matrix() = nullptr; }
 
@@ -337,6 +338,8 @@ public:
         return maxdim;
     }
     int lazy_maxdim() const { return lzMax; }
+    // the largest squared radius of a critical cell of dimension <= maxdim below the threshold (after lazy_prepare)
+    double max_critical_r2() const { double m = 0; for (int k = 0; k <= lzMax && k < 5; ++k) for (const Crit& c : crit[k]) m = std::max(m, c.val); return m; }
     // degrees kmin..kmax over any Ring (ring.hpp), in the form the certification expects (types.hpp: BRun)
     template <class R>
     BRun<LazyClear> lazy_run(const R& ring, int kmin, int kmax, const LazyClear* cleared_in, Scale scale) {
@@ -381,7 +384,8 @@ public:
                 push_coboundary(c.v, c.cnt, c.approx, 0);
                 bool paired = false;
                 while (!heap.empty()) {
-                    if (columnBudget > 0 && st.evaluations - ev0 > columnBudget) throw BudgetExceeded();
+                    if (k == 1 && columnBudget > 0 && st.evaluations - ev0 > columnBudget) throw BudgetExceeded();
+                    if (heapCap > 0 && (long long)(heapE.h.size() + heapU.h.size()) > heapCap) throw BudgetExceeded();
                     if (!next_group()) continue;
                     combine(ring, pool, gk, gc);
                     if (gk.empty()) continue;
@@ -1134,17 +1138,19 @@ public:
     typedef Builder::LazyClear Clear;
     bool keep_zero_length = false;      // zero-length bars are never produced
     // budget > 0: the first run gives up (Builder::BudgetExceeded) when a column spends more evaluations
-    LazyBackend(const std::vector<double>& pts, int d, int maxdim, double t, Scale scale, long long budget = -1)
-        : B(new Builder()), sc(scale) { B->columnBudget = budget; md = B->lazy_prepare(pts, d, maxdim, t); }
+    // heap_cap > 0: likewise when the heaps of one column hold more entries (in any degree; memory)
+    LazyBackend(const std::vector<double>& pts, int d, int maxdim, double t, Scale scale, long long budget = -1, long long heap_cap = -1)
+        : B(new Builder()), sc(scale) { B->columnBudget = budget; B->heapCap = heap_cap; md = B->lazy_prepare(pts, d, maxdim, t); }
     int maxdim() const { return md; }
     template <class R>
     BRun<Clear> run(const R& ring, int kmin, int kmax, const Clear* in) const {
         std::lock_guard<std::mutex> g(mu);
         BRun<Clear> r = B->lazy_run(ring, kmin, kmax, in, sc);
-        B->columnBudget = -1;           // later runs repeat the same combinatorics
+        B->columnBudget = -1; B->heapCap = -1;    // later runs repeat the same combinatorics
         return r;
     }
     const Stats& stats() const { return B->st; }
+    double max_critical_r2() const { return B->max_critical_r2(); }
 private:
     std::unique_ptr<Builder> B; Scale sc; int md = 0;
     mutable std::mutex mu;

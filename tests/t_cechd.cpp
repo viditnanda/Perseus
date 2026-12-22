@@ -1,6 +1,7 @@
 // Čech filtrations of points in R^d (cechd.hpp) against a brute-force Čech complex.
 //   ./t_cechd [trials]
 #include "perseus/cechd.hpp"
+#include "perseus/cech_any.hpp"
 #include "perseus/explicit_engine.hpp"
 #include "perseus/certify.hpp"
 #include <cstdio>
@@ -165,6 +166,48 @@ int main(int argc, char** argv) {
     // the hypercube {0,1}^d (maximally cospherical) and a line
     for (int D : {3, 4}) { std::vector<Pt> H; for (int m = 0; m < (1 << D); ++m) { Pt p(D); for (int c = 0; c < D; ++c) p[c] = m >> c & 1; H.push_back(p); } compare("cube d=" + std::to_string(D), H, D == 3 ? 2 : 2); }
     { std::vector<Pt> L; for (int i = 0; i < 9; ++i) L.push_back({(double)(i * i % 7), 2.0 * (i * i % 7), 0, 1}); compare("collinear d=4", L, 2); }
+    // larger inputs, each route against the explicit engine: torsion (RP^2 in R^4 has H1 = Z/2, so 2 is a bad
+    // prime) and a long H1 bar (a 2-torus in R^7, where the lazy engine gives up on its budget)
+    {
+        auto same_q = [&](const std::string& name, cechd::Choice& a, cechd::Choice& b, int md) {
+            auto solveQ = [&](cechd::Choice& c, std::string& bad) {
+                std::pair<BRun<cechd::LazyBackend::Clear>, Certificate> q1; std::pair<BRun<ExplicitBackend::Clear>, Certificate> q2;
+                if (c.lazy) { q1 = certify(*c.lazy); for (auto& x : q1.second.bad) bad += x.str() + " "; return q1.first.bars; }
+                Prepared P(c.complex); ExplicitBackend be(P, md); q2 = certify(be); for (auto& x : q2.second.bad) bad += x.str() + " "; return q2.first.bars;
+            };
+            std::string ba, bb, why; Barcode A = solveQ(a, ba), B = solveQ(b, bb);
+            check(same_bars(A, B, md, why), name + ": " + a.engine + " vs " + b.engine + " over Q (" + why + ")");
+            check(ba == bb, name + ": bad primes '" + ba + "' vs '" + bb + "'");
+            return ba;
+        };
+        std::vector<double> X; std::mt19937_64 Q(11); std::normal_distribution<double> N(0, 1);
+        for (int i = 0; i < 700; ++i) { double x = N(Q), y = N(Q), z = N(Q), r = std::sqrt(x * x + y * y + z * z); x /= r; y /= r; z /= r; X.insert(X.end(), {x * x - y * y, x * y, x * z, y * z}); }
+        cechd::ChooseOptions o;
+        { cechd::Builder b; cechd::Choice e; e.engine = "explicit"; e.complex = b.run(X, 4, 2, 0.3, cechd::Scale::Squared);
+          cechd::Choice l; l.engine = "lazy"; l.lazy.reset(new cechd::LazyBackend(X, 4, 2, 0.3, cechd::Scale::Squared));
+          std::string bad = same_q("RP^2 thr", e, l, 2); check(bad == "2 ", "RP^2: 2 is a bad prime (got '" + bad + "')"); }
+        {   // the Delaunay route has no threshold: truncate its Q barcode at 0.3^2 and compare
+            o.engine = "delaunay"; cechd::Choice dl = cechd::choose(X, 4, 2, cechd::Scale::Squared, o);
+            Prepared P(dl.complex); ExplicitBackend be(P, 2); auto q = certify(be);
+            std::string bad; for (auto& x : q.second.bad) bad += x.str() + " ";
+            check(bad == "2 ", "RP^2 (delaunay): 2 is a bad prime (got '" + bad + "')");
+            Barcode T(3); for (int k = 0; k <= 2 && k < (int)q.first.bars.size(); ++k) for (auto x : q.first.bars[k]) { if (x.birth > 0.09) continue; if (x.death > 0.09) x.death = INFINITY; T[k].push_back(x); }
+            for (auto& v : T) std::sort(v.begin(), v.end());
+            cechd::Builder b; FilteredComplex C = b.run(X, 4, 2, 0.3, cechd::Scale::Squared); Prepared P2(C); ExplicitBackend be2(P2, 2);
+            std::string why; check(same_bars(T, certify(be2).first.bars, 2, why), "RP^2: delaunay truncated vs explicit thr over Q (" + why + ")");
+        }
+        std::vector<double> T; std::uniform_real_distribution<double> U2(0, 2 * M_PI);
+        std::vector<double> Rm(49); for (auto& v : Rm) v = N(Q);
+        for (int i = 0; i < 300; ++i) { double a = U2(Q), c = U2(Q), p[7] = {std::cos(a), std::sin(a), std::cos(c), std::sin(c), 0, 0, 0};
+            for (int j = 0; j < 7; ++j) { double s2 = 0.01 * N(Q); for (int k = 0; k < 7; ++k) s2 += Rm[j * 7 + k] * p[k]; T.push_back(s2); } }
+        o.engine = "auto"; o.budget = 2000; cechd::Choice au = cechd::choose(T, 7, 1, cechd::Scale::Radius, o);
+        bool gave = false; try { run_field(*au.lazy, 2, 0, 1, nullptr); } catch (const cechd::Builder::BudgetExceeded&) { gave = true; }
+        check(gave, "torus: the lazy engine gives up on a small budget");
+        o.engine = "explicit"; cechd::Choice ex = cechd::choose(T, 7, 1, cechd::Scale::Radius, o);
+        check(ex.threshold < cechd::centroid_bound(T, 7), "torus: the Gabriel threshold is below the enclosing bound");
+        o.engine = "lazy"; cechd::Choice lz = cechd::choose(T, 7, 1, cechd::Scale::Radius, o);
+        same_q("torus R^7", ex, lz, 1);
+    }
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

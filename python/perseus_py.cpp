@@ -233,7 +233,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
     cechd::ChooseOptions co; co.engine = engine; co.coeff = o.coeff; co.fp = o.fp;
     co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
     cechd::Choice ch; bool gave_up = false;
-    { py::gil_scoped_release nogil; ch = cechd::choose(X, D, md, sc, co); if (ch.lazy && (integral || !image.is_none() || o.torsion)) ch = cechd::explicit_certified(X, D, md, sc, co); }
+    { py::gil_scoped_release nogil; ch = cechd::choose(X, D, md, sc, co); if (ch.lazy && (integral || !image.is_none() || o.torsion)) ch = cechd::explicit_certified(X, D, md, sc, co, std::sqrt(ch.lazy->max_critical_r2())); }
     auto info_of = [&](const cechd::Choice& c) {
         const cechd::Stats& s = c.lazy ? c.lazy->stats() : c.stats;
         py::dict info;
@@ -247,7 +247,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
     py::dict res;
     if (ch.lazy) {
         try { res = solve(*ch.lazy, o); res["cech"] = info_of(ch); return res; }
-        catch (const cechd::Builder::BudgetExceeded&) { gave_up = true; py::gil_scoped_release nogil; ch = cechd::explicit_certified(X, D, md, sc, co); }
+        catch (const cechd::Builder::BudgetExceeded&) { gave_up = true; py::gil_scoped_release nogil; ch = cechd::explicit_certified(X, D, md, sc, co, std::sqrt(ch.lazy->max_critical_r2())); }
     }
     py::dict info = info_of(ch);
     FilteredComplex C = std::move(ch.complex);

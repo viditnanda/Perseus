@@ -27,7 +27,7 @@ make                 # builds ./perseus (C++17 with 128-bit integers: g++ or cla
 make test            # differential tests (needs Ripser / Perseus 5 / p2ref; skips what is missing)
 make test-chain      # chain complexes over Z, simplicial sets, magnitude homology, Laurent coefficients
 make test-pcgroup    # finite groups: integral homology and mod-p cohomology rings (pc groups and the Sylow route)
-make test-cech       # Čech / alpha in R^3 against a brute-force Čech complex, degenerate inputs included
+make test-cech       # Čech / alpha in R^3 and R^d against a brute-force Čech complex, degenerate inputs included
 make examples        # runs every example in examples/ (the Python ones need the module)
 cd python && pip install --no-build-isolation .   # Python module `perseus` (needs pybind11, numpy)
 ```
@@ -37,7 +37,7 @@ cd python && pip install --no-build-isolation .   # Python module `perseus` (nee
 ```
 perseus points cloud.txt --maxdim 2                  # Rips over Q + bad-prime certificate (stdout: Ripser style)
 perseus points cloud.txt --maxdim 2 --coeff 2        # just F_2
-perseus points cloud3d.txt --filtration cech         # Čech (= alpha) persistence of a point cloud in R^3, H<=2
+perseus points cloud.txt --filtration cech           # Čech (= alpha) persistence of a point cloud in R^d, H<=2
 perseus bin32 dist.bin --maxdim 3 --threshold 1.8 out   # writes out_k.txt, out_betti.txt, out_cert.json
 perseus simplices complex.txt --fp 2,3               # also print the F_2 and F_3 barcodes
 perseus npy image.npy --periodic 0                  # cubical complex of an image, periodic in axis 0
@@ -85,7 +85,7 @@ The big cyclic group is 2^2 · 5^2 · 479 · 22303 · 1157339 · p with p a 117-
 
 | format | contents |
 |---|---|
-| `points` | one point per line, whitespace or comma separated (Euclidean Rips; with `--filtration cech` or `alpha`, Čech persistence of points in R³, values by `--scale radius` (default), `squared` (GUDHI's alpha values) or `diameter`) |
+| `points` | one point per line, whitespace or comma separated (Euclidean Rips; with `--filtration cech` or `alpha`, Čech persistence of points in R^d, values by `--scale radius` (default), `squared` (GUDHI's alpha values) or `diameter`) |
 | `distance` | full distance matrix |
 | `lower-distance` | strictly lower triangle of a distance matrix, row by row (Ripser's format); `inf` = no edge |
 | `bin32`, `bin64` | binary lower triangle, float32 / float64 (Ripser's `binary` format) |
@@ -137,7 +137,7 @@ perseus.flag([(0, 1, 0.5), (1, 2, 0.7)], vertex_births=[0, 0, 0.2])   # clique f
 perseus.cells([(0, 0.0, []), (1, 1.0, []), (2, 2.0, [(1, 12)])])   # Moore space M(Z/12, 1): bad primes [2, 3]
 perseus.rips(points=X, coeff=3)                 # plain F_3
 perseus.rips(points=X, mode="proved")           # exact arithmetic throughout (also "fast", seed=..., target=...)
-perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^3 (perseus.alpha is the same function)
+perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^d (perseus.alpha is the same function)
 ```
 
 Chain complexes over Z, simplicial sets, nerves, magnitude homology and Laurent coefficients:
@@ -189,7 +189,7 @@ H0 uses union-find whenever every 1-cell has boundary ±(v − w).
 
 ## Čech and alpha persistence of point clouds
 
-`perseus points cloud.txt --filtration cech` (or `alpha`; Python `perseus.cech`, `perseus.alpha`) computes the Čech persistence of a finite set of points in R³, through H2. A simplex enters at the radius of its smallest enclosing ball. In R³ the alpha (Delaunay) filtration has the same barcode (Bauer–Edelsbrunner), so the two names run the same code. Values are radii by default; `--scale squared` gives squared radii, GUDHI's convention for alpha complexes, and `--scale diameter` gives diameters.
+`perseus points cloud.txt --filtration cech` (or `alpha`; Python `perseus.cech`, `perseus.alpha`) computes the Čech persistence of a finite set of points in R^d, through H2 by default (`--maxdim` up to 3). A simplex enters at the radius of its smallest enclosing ball. The alpha (Delaunay) filtration has the same barcode (Bauer–Edelsbrunner), so the two names run the same code. Values are radii by default; `--scale squared` gives squared radii, GUDHI's convention for alpha complexes, and `--scale diameter` gives diameters.
 
 Perseus builds the Delaunay triangulation itself, exactly. It then keeps only the critical cells of the Čech radius function, which are the Delaunay simplices whose enclosing ball has nothing inside (Bjerkevik–Giunti–Schenfisch–Scolamiero call them uncrowded), and writes down the Morse complex over Z of the gradient on the rest. That complex is filtered chain-homotopy equivalent to the Čech filtration and much smaller than the Delaunay complex: for 100,000 uniform random points the triangulation has 672,046 tetrahedra, while the Morse complex has 388,173 edges, 460,474 triangles and 172,300 tetrahedra, exactly one cell per finite bar endpoint. It goes to the explicit engine, so everything in this README applies to it: the Q barcode with its certificate of bad primes, `--coeff p`, `--integral`, `--image`, `--torsion`. The full Delaunay complex, which GUDHI builds and reduces, is never built.
 
@@ -199,7 +199,15 @@ Perseus builds the Delaunay triangulation itself, exactly. It then keeps only th
 
 The field matters here more than one might guess. For 100,000 uniform random points in the unit cube, the Čech barcode over Q differs from the one over F_2 (and GUDHI) in three H1 bars, and Perseus reports 2 as a bad prime with exactly those bars; an independent reduction over F_3 agrees with Q.
 
-The implementation is in `include/perseus/cech3.hpp`; `docs/TECHNIQUES.md` §1.16–1.21 and §4.9 describe it and credit the methods it uses. Timings against GUDHI are under [Benchmarks](#čech-and-alpha-measured-11-dec-2026-2-core-xeon). Only R³ for now; see the roadmap.
+The R³ implementation is in `include/perseus/cech3.hpp`; `docs/TECHNIQUES.md` §1.16–1.21 and §4.9 describe it and credit the methods it uses. Timings against GUDHI are under [Benchmarks](#čech-and-alpha-measured-11-dec-2026-2-core-xeon).
+
+**Other dimensions.** Outside R³ the same Morse-theoretic reduction runs through one of three engines, chosen by `--engine auto` (or named: `delaunay`, `lazy`, `explicit`):
+
+* *delaunay* (d ≤ 5, and d = 6 for maxdim ≥ 2): Perseus's own exact Delaunay triangulation in R^d, whose faces with empty balls are the critical cells. Near-flat inputs and triangulations of more than 8 million cells skip it.
+* *lazy* (higher dimensions): persistent cohomology of the full Čech filtration with coboundaries generated on demand, in the style of Ripser and Cecher, but reduced by the gradient of the radius function, so only critical cells are ever columns or pivots. It runs over any coefficients, so the Q barcode with its proved certificate, `--coeff p` and fast mode work as everywhere else.
+* *explicit*: the Morse complex below a certified threshold, used when the lazy engine meets a long bar (a column exceeding its budget) and for `--integral`, `--image` and `--torsion`. The threshold is either past the enclosing radius, or past the last critical cell of degree ≤ maxdim with all homology there vanishing over Z, after which nothing can change.
+
+All three are exact (filtered predicates with exact fallbacks, one symbolic perturbation for every tie) and give the same barcode. Code: `include/perseus/cechd.hpp`, `deld.hpp`, `cech_any.hpp`; methods and credits: `docs/TECHNIQUES.md` §1.22–1.25 and §4.10; timings against GUDHI and Cecher are under [Benchmarks](#čech-and-alpha-in-rd-measured-22-dec-2026-2-core-xeon).
 
 ## Chain complexes over Z and beyond
 

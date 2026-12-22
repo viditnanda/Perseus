@@ -11,13 +11,14 @@
 //    explores a large part of the complex.
 //  * explicit: every critical cell below a threshold t and the Morse complex over Z. The threshold is
 //    certified: at t >= max |x - centroid| (at least the radius of the smallest enclosing ball) the union of
-//    the balls is star-shaped and K_t is a full simplex, so nothing happens beyond it; for H_0 and H_1 only,
-//    t >= half the longest Gabriel edge (the last critical edge) and H_1(K_t; Z) = 0 suffice, since later
-//    cells have dimension >= 2 and can only lower H_1 over any field.
+//    the balls is star-shaped and K_t is a full simplex, so nothing happens beyond it. Below that, t past the
+//    last critical cell of dimension <= maxdim with H_k(K_t; Z) = 0 for 1 <= k <= maxdim suffices: later cells
+//    have dimension > maxdim and can only lower H_maxdim, over any field. (For maxdim 1 the last critical
+//    edge is half the longest Gabriel edge.)
 //
-// choose() takes the Delaunay route when it applies, and otherwise the lazy engine; for H_0, H_1 the lazy
-// engine runs with a budget per column, and a caller that sees Builder::BudgetExceeded (it is thrown from
-// the first run) moves to explicit_certified().
+// choose() takes the Delaunay route when it applies, and otherwise the lazy engine, with a budget per
+// column; a caller that sees Builder::BudgetExceeded (it is thrown from the first run) moves to
+// explicit_certified(), passing LazyBackend::max_critical_r2().
 #pragma once
 #include "cechd.hpp"
 #include "explicit_engine.hpp"
@@ -33,7 +34,8 @@ struct ChooseOptions {
     std::vector<uint64_t> fp;             // further prime fields the caller reports
     CertifyOptions cert;                  // how the caller certifies over Q (explicit route: the threshold check)
     size_t max_cells = 8000000;           // Delaunay route: give up beyond this many simplices (memory)
-    long long budget = 0;                 // lazy, degrees <= 1: evaluations per column (0: max(2e5, 50 n); < 0: none)
+    long long budget = 0;                 // lazy, degree 1: evaluations per column (0: max(2e5, 50 n); < 0: none)
+    long long heap_cap = 20000000;        // lazy, any degree: heap entries per column (about 1.5 GB; < 0: none)
 };
 
 struct Choice {
@@ -102,16 +104,16 @@ inline double flatness(const std::vector<double>& x, int d) {
 }
 
 namespace detail_any {
-// H_1(K_t) = 0 for the coefficients the caller will use (Q: H_1(K_t; Z) = 0, read off the certificate)
-inline bool h1_vanishes(const FilteredComplex& C, const ChooseOptions& opt) {
-    Prepared P(C); int md = std::min(1, std::max(0, P.D)); ExplicitBackend be(P, md);
-    auto noinf = [](const Barcode& b) { if (b.size() < 2) return true; for (auto& x : b[1]) if (std::isinf(x.death)) return false; return true; };
+// H_k(K_t) = 0 for 1 <= k <= maxdim, for the coefficients the caller will use (Q: over Z, read off the certificate)
+inline bool homology_vanishes(const FilteredComplex& C, int maxdim, const ChooseOptions& opt) {
+    Prepared P(C); int md = std::min(maxdim, std::max(0, P.D)); ExplicitBackend be(P, md);
+    auto noinf = [&](const Barcode& b) { for (int k = 1; k <= md && k < (int)b.size(); ++k) for (auto& x : b[k]) if (std::isinf(x.death)) return false; return true; };
     std::string co = opt.coeff;
     bool qmode = co.empty() || co == "Q" || co == "q" || co == "0";
     std::vector<uint64_t> fields = opt.fp;
     if (!qmode) fields.push_back(std::stoull(co));
-    if (!noinf(run_field(be, 2, 0, md, nullptr).bars)) return false;      // cheap screen: rank H_1 <= dim over F_2
-    for (uint64_t p : fields) if (!noinf(run_field(be, p, 0, md, nullptr).bars)) return false;
+    if (!noinf(run_field(be, 2, 0, md, nullptr).bars)) return false;      // cheap screen: rank H_k <= dim over F_2
+    for (uint64_t p : fields) if (p != 2 && !noinf(run_field(be, p, 0, md, nullptr).bars)) return false;
     if (qmode || !opt.fp.empty()) {
         CertifyOptions c = opt.cert; c.maxdim = md; c.classify = true;
         auto q = certify(be, c);
@@ -122,24 +124,22 @@ inline bool h1_vanishes(const FilteredComplex& C, const ChooseOptions& opt) {
 }
 }  // namespace detail_any
 
-// the explicit Morse complex at a certified threshold
-inline Choice explicit_certified(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt) {
+// the explicit Morse complex at a certified threshold. 'birth' (a radius, if known): no critical cell of
+// dimension <= maxdim has a larger value (LazyBackend::max_critical_r2); otherwise it is computed.
+inline Choice explicit_certified(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt, double birth = -1) {
     Choice ch; ch.engine = "explicit";
     const double R = centroid_bound(x, d);
-    double t = R;
-    if (maxdim <= 1) {
-        const double gab = gabriel_bound(x, d);
-        t = std::min(gab, R);
-        while (true) {
-            Builder b; FilteredComplex C = b.run(x, d, maxdim, t, scale); ch.rounds++;
-            if (t >= R || detail_any::h1_vanishes(C, opt)) { ch.complex = std::move(C); ch.stats = b.st; break; }
-            t = std::min(t * 1.25, R);
-        }
-        ch.reason = t >= R ? "threshold: enclosing bound" : "threshold: last critical edge, H1 vanishes there";
-    } else {
-        Builder b; ch.complex = b.run(x, d, maxdim, t, scale); ch.stats = b.st; ch.rounds = 1;
-        ch.reason = "threshold: enclosing bound";
+    if (birth < 0) {
+        if (maxdim <= 1) birth = gabriel_bound(x, d);
+        else { Builder b; b.lazy_prepare(x, d, maxdim, R); birth = std::sqrt(b.max_critical_r2()); }
     }
+    double t = std::min(birth * (1 + 1e-9), R);
+    while (true) {
+        Builder b; FilteredComplex C = b.run(x, d, maxdim, t, scale); ch.rounds++;
+        if (t >= R || detail_any::homology_vanishes(C, maxdim, opt)) { ch.complex = std::move(C); ch.stats = b.st; break; }
+        t = std::min(t * 1.25, R);
+    }
+    ch.reason = t >= R ? "threshold: enclosing bound" : "threshold: past the last critical cell of degree <= maxdim, where the homology vanishes";
     ch.threshold = t;
     return ch;
 }
@@ -160,8 +160,8 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     }
     Choice ch; ch.engine = "lazy";
     long long budget = -1;
-    if (e == "auto" && maxdim <= 1) budget = opt.budget > 0 ? opt.budget : opt.budget == 0 ? std::max<long long>(200000, 50LL * n) : -1;
-    ch.lazy.reset(new LazyBackend(x, d, maxdim, centroid_bound(x, d), scale, budget));
+    if (e == "auto") budget = opt.budget > 0 ? opt.budget : opt.budget == 0 ? std::max<long long>(200000, 50LL * n) : -1;
+    ch.lazy.reset(new LazyBackend(x, d, maxdim, centroid_bound(x, d), scale, budget, e == "auto" ? opt.heap_cap : -1));
     ch.reason = d > 6 || (d == 6 && maxdim <= 1) ? "high dimension" : "the triangulation would be degenerate or too large";
     return ch;
 }
