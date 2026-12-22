@@ -90,7 +90,7 @@ static Result solve_all(const FilteredComplex& C, int maxdim) {
 static std::vector<double> flat(const std::vector<Pt>& X) { std::vector<double> v; for (auto& p : X) v.insert(v.end(), p.begin(), p.end()); return v; }
 
 static void compare(const std::string& name, const std::vector<Pt>& X, int maxdim, double thr = std::numeric_limits<double>::infinity()) {
-    int D = (int)X[0].size(); maxdim = std::min({maxdim, D - 1, 3});
+    int D = (int)X[0].size(); maxdim = std::min({maxdim, D - 1, 3}); if (getenv("T_VERBOSE")) fprintf(stderr, "%s\n", name.c_str());
     cechd::Builder bld; FilteredComplex M = bld.run(flat(X), D, maxdim, thr, cechd::Scale::Squared);
     std::string v = M.validate(true); check(v.empty(), name + ": Morse complex valid, d o d = 0 (" + v + ")");
     std::vector<Pt> U = X; std::sort(U.begin(), U.end()); U.erase(std::unique(U.begin(), U.end()), U.end());
@@ -101,6 +101,24 @@ static void compare(const std::string& name, const std::vector<Pt>& X, int maxdi
     check(same_bars(a.f3, b.f3, maxdim, why), name + ": F_3 (" + why + ")");
     check(same_bars(a.q, b.q, maxdim, why), name + ": Q (" + why + ")");
     check(a.bad == b.bad, name + ": bad primes '" + a.bad + "' vs '" + b.bad + "'");
+    // the Delaunay route (no threshold; affinely spanning inputs only)
+    if (!std::isfinite(thr)) {
+        cechd::Builder bd; bool ok = false; FilteredComplex M2 = bd.run_delaunay(flat(X), D, maxdim, cechd::Scale::Squared, ok);
+        if (ok) {
+            std::string v2 = M2.validate(true); check(v2.empty(), name + ": Delaunay Morse complex valid (" + v2 + ")");
+            Result c = solve_all(M2, maxdim);
+            check(same_bars(c.f2, b.f2, maxdim, why), name + ": Delaunay F_2 (" + why + ")");
+            check(same_bars(c.q, b.q, maxdim, why), name + ": Delaunay Q (" + why + ")");
+            check(c.bad == b.bad, name + ": Delaunay bad primes '" + c.bad + "' vs '" + b.bad + "'");
+        }
+    }
+    // the lazy cohomology engine (F_2)
+    try {
+        cechd::Builder lz; auto L = lz.lazy_f2(flat(X), D, maxdim, thr);
+        Barcode lb(L.size());
+        for (size_t k = 0; k < L.size(); ++k) for (auto& q : L[k]) { Bar x; x.birth = q.first; x.death = q.second; lb[k].push_back(x); }
+        check(same_bars(lb, b.f2, maxdim, why), name + ": lazy F_2 (" + why + ")");
+    } catch (std::exception& e) { check(false, name + ": lazy threw " + e.what()); }
 }
 
 int main(int argc, char** argv) {

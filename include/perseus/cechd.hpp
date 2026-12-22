@@ -17,10 +17,12 @@
 // threshold (t = infinity: all subsets). That enumeration is what this study is about.
 #pragma once
 #include "cech3.hpp"
+#include "deld.hpp"
 #include <unordered_map>
 #include <array>
 #include <functional>
 #include <map>
+#include <unordered_set>
 
 namespace perseus {
 namespace cechd {
@@ -29,9 +31,9 @@ using cech3::Scale;
 
 struct Stats {
     size_t input_points = 0, duplicates = 0; int dim = 0; double threshold = 0;
-    size_t graph_edges = 0;
+    size_t graph_edges = 0, delaunay_simplices = 0, faces[5] = {0, 0, 0, 0, 0}; long long face_tests = 0; double t_triangulate = 0;
     size_t candidates[5] = {0, 0, 0, 0, 0}, critical[5] = {0, 0, 0, 0, 0};
-    long long predicates = 0, exact_fallbacks = 0, symbolic_decisions = 0, flow_cells = 0, balls = 0, ball_scans = 0, lens_tests = 0, prefiltered = 0, hint_hits = 0;
+    long long predicates = 0, exact_fallbacks = 0, symbolic_decisions = 0, flow_cells = 0, balls = 0, ball_scans = 0, lens_tests = 0, prefiltered = 0, hint_hits = 0, columns = 0, column_adds = 0, exact_compares = 0, symbolic_compares = 0, generators = 0, deferred = 0, pushes = 0, evaluations = 0, coflows = 0;
     double t_neighbors = 0, t_enumerate = 0, t_order = 0, t_morse = 0;
 };
 
@@ -54,7 +56,10 @@ template <class N> N minor_det(const N G[4][4], const int* r, const int* c, int 
 
 // ortho-ball of σ = (v_0..v_k) in its affine hull, in R^d; see cech3.hpp Orth. F < 0 iff x strictly inside.
 template <class N> struct OrthD {
-    int k = 0, d = 0; int v[KV]; N G[4][4], adj[4][4], det; std::vector<N> u;
+    // edge vectors live in an inline buffer up to d = 24 (no allocation on the hot paths)
+    struct UBuf { N inl[4 * 24]; std::vector<N> big; N* p = inl; void resize(size_t m) { if (m > 4 * 24) { big.resize(m); p = big.data(); } else p = inl; } N& operator[](size_t i) { return p[i]; } const N& operator[](size_t i) const { return p[i]; } };
+    int k = 0, d = 0; int v[KV]; N G[4][4], adj[4][4], det; UBuf u;
+    OrthD() = default; OrthD(const OrthD&) = delete; OrthD& operator=(const OrthD&) = delete;
     void build(const double* X, int dd, const int* vs, int kk) {
         k = kk; d = dd; for (int i = 0; i <= k; ++i) v[i] = vs[i];
         u.resize((size_t)k * d);
@@ -130,6 +135,213 @@ public:
         return C;
     }
 
+    // The Morse complex from an exact Delaunay triangulation: critical cells are the Delaunay faces (dim <=
+    // maxdim + 1) that are self-supported with no link vertex strictly inside their ball; ball interiors are
+    // searched in the Delaunay graph (restricted to a closed ball it is connected). No threshold. Returns false
+    // in 'ok' if the points do not affinely span R^d (the caller then uses run()).
+    FilteredComplex run_delaunay(const std::vector<double>& pts, int dd, int maxdim, Scale scale, bool& ok) {
+        d = dd; thr = std::numeric_limits<double>::infinity(); st.dim = d; st.threshold = thr;
+        maxdim = std::max(0, std::min({maxdim, d - 1, 3}));
+        detail::Arena* saved = detail::arena(); detail::arena() = &arena_;
+        struct Restore { detail::Arena* a; ~Restore() { detail::arena() = a; } } restore{saved};
+        prepare(pts); ok = true;
+        if (n == 0) return FilteredComplex();
+        auto T0 = now();
+        deld::Triangulation T;
+        if (n < d + 1 || !T.build(X.data(), n, d)) { ok = false; return FilteredComplex(); }
+        st.delaunay_simplices = T.st.finite; st.t_triangulate = T.st.seconds;
+        delMode = true;
+        // Delaunay graph, from the stars (vertex -> incident finite simplices)
+        std::vector<int64_t> sOff(n + 1, 0); std::vector<int32_t> sIdx;
+        for (size_t t = 0; t < T.size(); ++t) if (T.alive[t] && T.finite((int)t)) for (int i = 0; i <= d; ++i) sOff[T.V[t * (d + 1) + i] + 1]++;
+        for (int i = 0; i < n; ++i) sOff[i + 1] += sOff[i];
+        sIdx.resize(sOff[n]); { std::vector<int64_t> pos(sOff.begin(), sOff.end() - 1); for (size_t t = 0; t < T.size(); ++t) if (T.alive[t] && T.finite((int)t)) for (int i = 0; i <= d; ++i) sIdx[pos[T.V[t * (d + 1) + i]]++] = (int32_t)t; }
+        {
+            std::vector<int> seen(n, -1); dOff.assign(n + 1, 0); dAdj.clear();
+            for (int a = 0; a < n; ++a) {
+                for (int64_t e = sOff[a]; e < sOff[a + 1]; ++e) { const int* v = &T.V[(size_t)sIdx[e] * (d + 1)]; for (int i = 0; i <= d; ++i) { int w = v[i]; if (w != a && seen[w] != a) { seen[w] = a; dAdj.push_back(w); } } }
+                dOff[a + 1] = (int64_t)dAdj.size();
+            }
+            st.graph_edges = dAdj.size() / 2;
+        }
+        auto T1 = now(); st.t_neighbors = secs(T0, T1);
+        // critical faces by local tests over the stars: a face is critical iff self-supported and no vertex
+        // of its link lies strictly inside its ball. Each face is hashed once (packed key, open addressing);
+        // its circumcentre and radius are cached on first sight, so later link vertices cost O(d) each, with
+        // the exact predicate behind a relative filter.
+        const int topdim = maxdim + 1;
+        for (int i = 0; i < n; ++i) { Crit c; c.cnt = 1; c.v[0] = i; crit[0].push_back(c); }
+        if (n >= (1 << 21)) throw std::runtime_error("cech: too many points for the Delaunay route");
+        struct FaceTable {
+            std::vector<uint64_t> ka, kb; std::vector<int32_t> rec; size_t mask = 0, used = 0;
+            void init(size_t cap) { size_t m = 16; while (m < cap * 2) m <<= 1; ka.assign(m, ~0ull); kb.assign(m, 0); rec.assign(m, -1); mask = m - 1; used = 0; }
+            static uint64_t mix(uint64_t a, uint64_t b) { uint64_t h = a * 0x9E3779B97F4A7C15ull ^ (b + 0x632BE59BD9B4E019ull); h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 32; return h; }
+            int32_t* find_or_add(uint64_t a, uint64_t b, bool& added) {
+                size_t i = mix(a, b) & mask;
+                while (ka[i] != ~0ull) { if (ka[i] == a && kb[i] == b) { added = false; return &rec[i]; } i = (i + 1) & mask; }
+                ka[i] = a; kb[i] = b; ++used; added = true; return &rec[i];
+            }
+        };
+        auto pack = [](const int* v, int cnt, uint64_t& a, uint64_t& b) {      // 21 bits per vertex, up to 5 vertices
+            a = 0; b = 0; for (int i = 0; i < cnt; ++i) { uint64_t x = (uint64_t)v[i] + 1; if (i < 3) a |= x << (21 * i); else b |= x << (21 * (i - 3)); }
+        };
+        // stars: vertex -> finite top simplices (CSR); each face is handled in the star of its smallest vertex,
+        // with a small table that is reset per vertex (cache-resident)
+        std::vector<char> fstate; std::vector<double> fcen; std::vector<double> fr2; std::vector<int32_t> fkeyv; std::vector<signed char> fcnt;
+        std::vector<FaceTable> tab(topdim + 1);
+        int sub[detail::KV];
+        for (int a = 0; a < n; ++a) {
+            size_t ns = (size_t)(sOff[a + 1] - sOff[a]); if (!ns) continue;
+            for (int j = 1; j <= topdim; ++j) { double c = 1; for (int i = 0; i < j; ++i) c = c * (d - i) / (i + 1); tab[j].init((size_t)(ns * c / 2) + 16); }
+            size_t base = fstate.size();
+            for (int64_t e = sOff[a]; e < sOff[a + 1]; ++e) {
+                const int* v = &T.V[(size_t)sIdx[e] * (d + 1)];
+                // the vertices of the simplex greater than a (faces with smallest vertex a), and the others
+                int up[16], nu = 0, sv[16]; for (int i = 0; i <= d; ++i) sv[i] = v[i]; std::sort(sv, sv + d + 1);
+                for (int i = 0; i <= d; ++i) if (sv[i] > a) up[nu++] = sv[i];
+                for (int j = 1; j <= topdim && j <= nu; ++j) {
+                    // faces {a} ∪ (j-subset of up)
+                    int idx[detail::KV]; for (int i = 0; i < j; ++i) idx[i] = i;
+                    while (true) {
+                        sub[0] = a; for (int i = 0; i < j; ++i) sub[i + 1] = up[idx[i]];
+                        uint64_t ka, kb; pack(sub, j + 1, ka, kb); bool added;
+                        int32_t* r = tab[j].find_or_add(ka, kb, added);
+                        if (added) {
+                            *r = (int32_t)fstate.size(); fstate.push_back(0); fcnt.push_back((signed char)(j + 1));
+                            for (int i = 0; i <= j; ++i) fkeyv.push_back(sub[i]); for (int i = j + 1; i < detail::KV; ++i) fkeyv.push_back(-1);
+                            double r2; bool tr = radius2(sub, j + 1, r2);
+                            size_t o = fcen.size(); fcen.resize(o + d);
+                            if (tr) {
+                                double mu[4]; for (int q = 0; q < j; ++q) { double z = 0; for (int l = 0; l < j; ++l) z += ofd.adj[q][l].v * ofd.G[l][l].v; mu[q] = z / (2 * ofd.det.v); }
+                                for (int c = 0; c < d; ++c) { double z = P(sub[0])[c]; for (int q = 0; q < j; ++q) z += mu[q] * ofd.u[(size_t)q * d + c].v; fcen[o + c] = z; }
+                                fr2.push_back(r2);
+                            } else { fstate.back() = 2; fr2.push_back(0); }
+                        }
+                        const int fi = *r;
+                        if (fstate[fi] != 1) {
+                            for (int q = 0; q <= d; ++q) {
+                                const int y = sv[q]; bool inF = false; for (int i = 0; i <= j; ++i) if (sub[i] == y) inF = true;
+                                if (inF) continue;
+                                int sg = 0;
+                                if (fstate[fi] == 0) {
+                                    const double* c = &fcen[(size_t)fi * d]; double qq = 0; for (int t2 = 0; t2 < d; ++t2) { double z = P(y)[t2] - c[t2]; qq += z * z; }
+                                    double pw = qq - fr2[fi];
+                                    if (std::fabs(pw) > 1e-9 * (qq + fr2[fi])) sg = pw < 0 ? -1 : 1;
+                                }
+                                if (!sg) { st.face_tests++; sg = inside(sub, j, y) ? -1 : 1; }
+                                if (sg < 0) { fstate[fi] = 1; break; }
+                            }
+                        }
+                        int i = j - 1; while (i >= 0 && idx[i] == nu - j + i) --i;
+                        if (i < 0) break;
+                        ++idx[i]; for (int l = i + 1; l < j; ++l) idx[l] = idx[l - 1] + 1;
+                    }
+                }
+            }
+            // compact: keep only the faces of this star that are still open (crowded ones are done)
+            size_t w = base;
+            for (size_t fi = base; fi < fstate.size(); ++fi) {
+                if (fstate[fi] == 1) continue;
+                if (w != fi) { fstate[w] = fstate[fi]; fcnt[w] = fcnt[fi]; std::copy(&fkeyv[fi * detail::KV], &fkeyv[fi * detail::KV] + detail::KV, &fkeyv[w * detail::KV]); }
+                ++w;
+            }
+            for (int j = 1; j <= topdim; ++j) st.faces[j] += tab[j].used;
+            fstate.resize(w); fcnt.resize(w); fkeyv.resize(w * detail::KV); fcen.resize(w * d); fr2.resize(w);
+        }
+        for (size_t fi = 0; fi < fstate.size(); ++fi) {
+            if (fstate[fi] == 1) continue;
+            int cnt = fcnt[fi]; const int* fv = &fkeyv[fi * detail::KV];
+            st.candidates[cnt - 1]++;
+            if (cnt >= 3 && !self_supported(fv, cnt)) continue;
+            Crit c; c.cnt = cnt; for (int i = 0; i < cnt; ++i) c.v[i] = fv[i];
+            crit[cnt - 1].push_back(c);
+        }
+        for (int k = 0; k <= topdim; ++k) st.critical[k] = crit[k].size();
+        auto T2 = now(); st.t_enumerate = secs(T1, T2);
+        order(); auto T3 = now(); st.t_order = secs(T2, T3);
+        FilteredComplex C = assemble(topdim, scale); st.t_morse = secs(T3, now());
+        return C;
+    }
+
+    // ---------------------------------------------------------------- lazy persistent cohomology (prototype, F_2)
+    // Columns are the critical k-cells (k <= maxdim, after clearing); their coboundaries in the full Čech
+    // complex are generated lazily in filtration order. A (k+1)-simplex entry whose ball has interior points
+    // is reduced by the gradient pair it belongs to (an apparent pair): the upper half τ = σ ∪ m is replaced
+    // by δσ; lower halves cancel. Critical entries are pivots or are reduced by an earlier column.
+    typedef std::vector<std::vector<std::pair<double, double>>> Bars;
+    Bars lazy_f2(const std::vector<double>& pts, int dd, int maxdim, double t) {
+        d = dd; thr = t; st.dim = d; st.threshold = t;
+        maxdim = std::max(0, std::min({maxdim, d - 1, 3}));
+        detail::Arena* saved = detail::arena(); detail::arena() = &arena_;
+        struct Restore { detail::Arena* a; ~Restore() { detail::arena() = a; } } restore{saved};
+        prepare(pts);
+        Bars bars(maxdim + 1);
+        if (n == 0) return bars;
+        auto T0 = now(); neighbours(); auto T1 = now(); st.t_neighbors = secs(T0, T1);
+        enumerate(maxdim); auto T2 = now(); st.t_enumerate = secs(T1, T2);
+        order(); auto T3 = now(); st.t_order = secs(T2, T3);
+        // degree 0: union-find over the critical edges
+        std::vector<int> uf(n); std::iota(uf.begin(), uf.end(), 0);
+        std::function<int(int)> find = [&](int x) { while (uf[x] != x) { uf[x] = uf[uf[x]]; x = uf[x]; } return x; };
+        std::unordered_set<Key, KeyHash> cleared;
+        if (maxdim >= 0) {
+            int comps = n;
+            for (const Crit& e : crit[1]) {
+                int a = find(e.v[0]), b = find(e.v[1]);
+                if (a != b) { uf[a] = b; --comps; if (e.val > 0) bars[0].push_back({0.0, e.val}); cleared.insert(detail::mkkey(e.v, 2)); }
+            }
+            for (int i = 0; i < comps; ++i) bars[0].push_back({0.0, std::numeric_limits<double>::infinity()});
+        }
+        for (int k = 1; k <= maxdim; ++k) {
+            std::unordered_map<Key, int, KeyHash> pivotOf;           // (k+1)-cell -> column (index into crit[k])
+            std::unordered_map<int, std::vector<int>> V;              // column -> critical k-cells of its reduction
+            std::unordered_set<Key, KeyHash> nextCleared;
+            for (int ci = (int)crit[k].size() - 1; ci >= 0; --ci) {
+                const Crit& c = crit[k][ci];
+                Key ck = detail::mkkey(c.v, c.cnt);
+                if (cleared.count(ck)) continue;
+                st.columns++;
+                std::vector<int> Vc{ci};
+                heap.clear();
+                push_coboundary(c.v, c.cnt, c.approx);
+                bool paired = false;
+                while (!heap.empty()) {
+                    if (!next_group()) continue;
+                    // group: the (k+1)-simplices sharing the ball 'gsup' with odd multiplicity
+                    int sc = gsupCnt; int m = ball_m(gsup.v.data(), sc);
+                    if (getenv("CECH_DEBUG")) { fprintf(stderr, "col (%d %d %d) group r2=%.6f sup(", c.v[0], c.v[1], c.cnt > 2 ? c.v[2] : -1, gr2); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", gsup.v[i]); fprintf(stderr, ") m=%d:", m); for (auto& q : group) { fprintf(stderr, " ("); for (int i = 0; i < q.second; ++i) fprintf(stderr, "%d ", q.first.v[i]); fprintf(stderr, ")"); } fprintf(stderr, "\n"); }
+                    if (m < 0) {
+                        if (group.size() != 1 || sc != k + 2) throw std::runtime_error("cech lazy: critical group malformed");
+                        Key tk = detail::mkkey(gsup.v.data(), sc);
+                        auto it = pivotOf.find(tk);
+                        if (it == pivotOf.end()) {
+                            pivotOf[tk] = ci; V[ci] = Vc; nextCleared.insert(tk);
+                            if (gr2 > c.approx) bars[k].push_back({c.val, gr2});
+                            paired = true; break;
+                        }
+                        // add the earlier column (F_2: symmetric difference of V)
+                        for (int o : V[it->second]) {
+                            auto f = std::find(Vc.begin(), Vc.end(), o);
+                            if (f != Vc.end()) Vc.erase(f); else Vc.push_back(o);
+                            const Crit& oc = crit[k][o]; push_coboundary(oc.v, oc.cnt, oc.approx);
+                        }
+                        // the group entry itself cancels against the added column's pivot (already in the heap)
+                        heap_push_entry(group[0].first, group[0].second, gr2, gsup, gsupCnt, true);
+                        st.column_adds++;
+                        continue;
+                    }
+                    // a non-critical ball: reduce its upper halves by their gradient partners
+                    reduce_interval(m, k);
+                }
+                if (!paired) bars[k].push_back({c.val, std::numeric_limits<double>::infinity()});
+                if (getenv("CECH_COLSTATS")) { static long long last = 0; long long ev = st.evaluations - last; last = st.evaluations; if (ev > 20000) fprintf(stderr, "  column %d (r2 %.4f): %lld evaluations, death %s\n", ci, c.approx, ev, paired ? "finite" : "inf"); }
+            }
+            cleared.swap(nextCleared);
+        }
+        st.t_morse = secs(T3, now());
+        return bars;
+    }
+
 private:
     detail::Arena arena_;
     int n = 0, d = 0; double thr = 0;
@@ -145,6 +357,7 @@ private:
     std::unordered_map<Key, int, KeyHash> supports;   // simplex -> support mask
     std::unordered_map<Key, Chain, KeyHash> flows;
     Orth<FD> ofd; std::vector<FD> gfd; std::vector<double> cbuf;
+    bool delMode = false; std::vector<int64_t> dOff; std::vector<int32_t> dAdj; std::vector<unsigned> vis; unsigned visStamp = 0; std::vector<int> bfsq;
 
     typedef std::chrono::steady_clock::time_point TP;
     static TP now() { return std::chrono::steady_clock::now(); }
@@ -277,6 +490,37 @@ private:
             }
         }
         st.ball_scans++;
+        if (delMode) {      // breadth-first search in the Delaunay graph through the closed ball
+            Orth<FD> O; O.build(X.data(), d, S, cnt - 1);
+            // the centre and radius in floating point (if well conditioned): a relative filter for each test
+            double cen[64]; double R2c = 0; bool fast = d <= 64 && cnt >= 2 && O.det.v > 1e-8 * O.det.m;
+            if (fast) {
+                const int k = cnt - 1; double mu[4];
+                for (int a = 0; a < k; ++a) { double z = 0; for (int l = 0; l < k; ++l) z += O.adj[a][l].v * O.G[l][l].v; mu[a] = z / (2 * O.det.v); }
+                for (int c = 0; c < d; ++c) { double z = P(S[0])[c]; for (int a = 0; a < k; ++a) z += mu[a] * O.u[(size_t)a * d + c].v; cen[c] = z; }
+                for (int c = 0; c < d; ++c) { double z = P(S[0])[c] - cen[c]; R2c += z * z; }
+            }
+            auto in_ball = [&](int w) {
+                if (fast) { double q = 0; const double* W = P(w); for (int c = 0; c < d; ++c) { double z = W[c] - cen[c]; q += z * z; } double pw = q - R2c; if (std::fabs(pw) > 1e-9 * (q + R2c)) return pw < 0; }
+                return inside_sign(O, S, cnt - 1, w) < 0;
+            };
+            if (vis.size() < (size_t)n) vis.assign(n, 0);
+            if (++visStamp == 0) { std::fill(vis.begin(), vis.end(), 0); visStamp = 1; }
+            bfsq.clear(); for (int i = 0; i < cnt; ++i) { vis[S[i]] = visStamp; bfsq.push_back(S[i]); }
+            int best = -1;
+            for (size_t h = 0; h < bfsq.size(); ++h) {
+                int u = bfsq[h];
+                for (int64_t e = dOff[u]; e < dOff[u + 1]; ++e) {
+                    int w = dAdj[e]; if (vis[w] == visStamp) continue; vis[w] = visStamp;
+                    if (in_ball(w)) {
+                        if (best < 0 || pri[w] < pri[best]) best = w;
+                        if (first_only) return best;
+                        bfsq.push_back(w);
+                    }
+                }
+            }
+            return best;
+        }
         double r2; bool trust = radius2(S, cnt, r2);
         Orth<FD> O; O.build(X.data(), d, S, cnt - 1);
         int best = -1;
@@ -433,6 +677,48 @@ private:
         EX na, da, nb, db; exact_value(a, na, da); exact_value(b, nb, db);
         return detail::esign((na * db - nb * da).e);
     }
+    // The order of two balls with exactly equal radii, under the symbolic perturbation: infinitesimal power
+    // weights w_i = ε^(2^(N-1-i)) (i = lexicographic rank; the affine decisions of 'decide' are the same for
+    // every exponent sequence decreasing in rank, so this is one perturbation). With G, adj, det the Gram data
+    // of a support (v_0..v_k), g_j = G_jj, h = adj g and Δw_j = w_{j+1} - w_0, the perturbed squared radius is
+    //   4 det ρ^2 = g^T adj g - 2 h·Δw + Δw^T adj Δw - 4 det w_0   (weights w = -δ, see 'poly'),
+    // a quadratic polynomial in w. Monomials are compared by their exponents (sums of at most two powers of 2).
+    typedef std::pair<long long, long long> Mono;    // exponent bits (hi, lo), lo = -1 if one bit
+    Mono mono1(int a) const { return {(long long)(n - 1 - a), -1}; }
+    Mono mono2(int a, int b) const {
+        if (a == b) return {(long long)(n - 1 - a) + 1, -1};
+        long long x = n - 1 - a, y = n - 1 - b; return {std::max(x, y), std::min(x, y)};
+    }
+    void poly(const Orth<EX>& O, const EX& scale, std::map<Mono, EX>& P, bool neg) {
+        const int k = O.k; auto add = [&](const Mono& m, EX c) { c = c * scale; if (neg) c = detail::zero<EX>() - c; auto it = P.find(m); if (it == P.end()) P.emplace(m, c); else it->second = it->second + c; };
+        EX two = {detail::const_exp(2.0)}, four = {detail::const_exp(4.0)};
+        EX h[4], hs = detail::zero<EX>();
+        for (int j = 0; j < k; ++j) { h[j] = detail::zero<EX>(); for (int l = 0; l < k; ++l) h[j] = h[j] + O.adj[j][l] * O.G[l][l]; hs = hs + h[j]; }
+        // the predicates use π_x(c) = |c - x|^2 + δ_x (cech3.hpp 'decide'), i.e. weights w = -δ: the linear
+        // terms change sign, the quadratic ones do not
+        for (int j = 0; j < k; ++j) add(mono1(O.v[j + 1]), two * h[j]);
+        add(mono1(O.v[0]), four * O.det - two * hs);
+        EX tot = detail::zero<EX>();
+        for (int j = 0; j < k; ++j) {
+            EX row = detail::zero<EX>();
+            for (int l = 0; l < k; ++l) { add(mono2(O.v[j + 1], O.v[l + 1]), O.adj[j][l]); row = row + O.adj[j][l]; }
+            add(mono2(O.v[j + 1], O.v[0]), detail::zero<EX>() - two * row); tot = tot + row;
+        }
+        add(mono2(O.v[0], O.v[0]), tot);
+    }
+    // -1, 0, +1: the (perturbed) ball of S1 before, equal to, after that of S2
+    int cmp_balls(const int* S1, int n1, const int* S2, int n2) {
+        if (n1 == n2 && std::equal(S1, S1 + n1, S2)) return 0;
+        detail::Scope sc; st.exact_compares++;
+        Orth<EX> A, B; A.build(X.data(), d, S1, n1 - 1); B.build(X.data(), d, S2, n2 - 1);
+        int c = detail::esign((A.num4() * B.det - B.num4() * A.det).e);
+        if (c) return c;
+        st.symbolic_compares++;
+        std::map<Mono, EX> Pm; poly(A, B.det, Pm, false); poly(B, A.det, Pm, true);
+        for (auto& t : Pm) { int sg = detail::esign(t.second.e); if (sg) return sg; }
+        throw std::runtime_error("cech: internal error (two distinct supports with the same perturbed ball)");
+    }
+
     void order() {
         std::vector<std::pair<int, int>> all;
         for (int k = 1; k < 5; ++k) for (size_t i = 0; i < crit[k].size(); ++i) {
@@ -445,7 +731,7 @@ private:
         for (size_t i = 0; i < all.size();) {
             size_t j = i + 1;
             while (j < all.size() && A(all[j]).approx <= A(all[j - 1]).approx * (1 + 1e-9) + 1e-300) ++j;
-            if (j - i > 1) std::stable_sort(all.begin() + i, all.begin() + j, [&](const std::pair<int, int>& x, const std::pair<int, int>& y) { return cmp_exact(A(x), A(y)) < 0; });
+            if (j - i > 1) std::stable_sort(all.begin() + i, all.begin() + j, [&](const std::pair<int, int>& x, const std::pair<int, int>& y) { return cmp_balls(A(x).v, A(x).cnt, A(y).v, A(y).cnt) < 0; });
             for (size_t a = i; a < j; ++a) {       // one double per exact value, nondecreasing
                 double v = A(all[a]).approx;
                 if (a > i && cmp_exact(A(all[a - 1]), A(all[a])) == 0) v = A(all[a - 1]).val;
@@ -460,6 +746,178 @@ private:
         for (int k = 0; k < 5; ++k) {
             critId[k].reserve(crit[k].size() * 2);
             for (size_t i = 0; i < crit[k].size(); ++i) critId[k][detail::mkkey(crit[k][i].v, crit[k][i].cnt)] = (int)i;
+        }
+    }
+
+    // ---------------------------------------------------------------- lazy coboundary machinery
+    struct HE { double key; bool eval; int cnt; Key simp; Key sup; int supCnt; };   // key: r^2 (or a lower bound)
+    // a pending source of entries: either one cofacet (gen < 0) or the cofacets σ ∪ x of σ = simp, x running
+    // through the distance-sorted neighbour list of σ[0] from position gen; key: a lower bound on the next
+    // entry's r^2. 'skip' (the canonical point) and, if supCnt > 0, the points inside the ball 'sup' are
+    // left out (co-flows put those into the interval being reduced).
+    struct UE { double key; int cnt; Key simp; int64_t gen; double floor; int skip; Key sup; int supCnt; };
+    struct UCmp { bool operator()(const UE& a, const UE& b) const { return a.key > b.key; } };
+    struct ECmp {          // exact order of evaluated entries (by ball, then by simplex); heap "less" = after
+        Builder* B;
+        bool before(const HE& a, const HE& b) const {
+            if (a.sup == b.sup) return a.simp.v < b.simp.v;
+            const double sc = std::max(std::fabs(a.key), std::fabs(b.key));
+            if (std::fabs(a.key - b.key) > 1e-10 * sc) return a.key < b.key;
+            int c = B->cmp_balls(a.sup.v.data(), a.supCnt, b.sup.v.data(), b.supCnt);
+            return c < 0;
+        }
+        bool operator()(const HE& a, const HE& b) const { return before(b, a); }
+    };
+    template <class T, class C> struct Heap {
+        std::vector<T> h; C cmp;
+        void clear() { h.clear(); }
+        bool empty() const { return h.empty(); }
+        void push(const T& e) { h.push_back(e); std::push_heap(h.begin(), h.end(), cmp); }
+        T pop() { std::pop_heap(h.begin(), h.end(), cmp); T e = h.back(); h.pop_back(); return e; }
+        const T& top() const { return h.front(); }
+    };
+    Heap<UE, UCmp> heapU; Heap<HE, ECmp> heapE{{}, ECmp{this}};
+    struct BothHeaps {
+        Builder* B;
+        void clear() { B->heapU.clear(); B->heapE.clear(); }
+        bool empty() const { return B->heapU.empty() && B->heapE.empty(); }
+    } heap{this};
+    std::vector<std::pair<Key, int>> group;   // simplex key, vertex count (odd multiplicity)
+    Key gsup; int gsupCnt = 0; double gr2 = 0;
+    int support_nomemo(const int* s, int cnt) {
+        if (cnt == 1) return 1;
+        for (int sz = 2; sz <= cnt; ++sz)
+            for (int mask = 1; mask < (1 << cnt); ++mask) {
+                if (__builtin_popcount(mask) != sz) continue;
+                int S[detail::KV], t = 0; for (int i = 0; i < cnt; ++i) if (mask >> i & 1) S[t++] = s[i];
+                bool ok = true;
+                if (sz < cnt) {
+                    if (det_sign(S, sz - 1) == 0) continue;
+                    Orth<FD> O; O.build(X.data(), d, S, sz - 1);
+                    for (int i = 0; i < cnt && ok; ++i) if (!(mask >> i & 1)) ok = inside_sign(O, S, sz - 1, s[i]) < 0;
+                }
+                if (ok && self_supported(S, sz)) return mask;
+            }
+        throw std::runtime_error("cech: internal error (no support)");
+    }
+    void heap_push_entry(const Key& simp, int cnt, double key, const Key& sup, int supCnt, bool eval) {
+        HE e; e.key = key; e.eval = eval; e.cnt = cnt; e.simp = simp; e.sup = sup; e.supCnt = supCnt;
+        heapE.push(e); st.pushes++;
+    }
+    static constexpr double LBF = 1 - 1e-8;      // lower bounds shrunk so that they stay lower bounds despite rounding
+    void push_generator(const int* sv, int cnt, double floor, int skip, const int* S, int sc) {
+        const int a = sv[0];
+        if (nbOff[a] == nbOff[a + 1]) return;
+        UE g; g.cnt = cnt; g.simp = detail::mkkey(sv, cnt); g.gen = nbOff[a]; g.floor = floor; g.skip = skip;
+        g.supCnt = sc; g.sup = sc ? detail::mkkey(S, sc) : Key{};
+        g.key = std::max(nbD2[g.gen] / 4, floor) * LBF;
+        heapU.push(g); st.generators++;
+    }
+    // the cofacets σ ∪ x of σ (x outside the ball of σ), lazily; 'r2s' is σ's squared radius
+    void push_coboundary(const int* s, int cnt, double r2s) { push_generator(s, cnt, r2s, -1, nullptr, 0); }
+    // take the next item from the generator heap: emit one entry (evaluated, or deferred with a better bound)
+    void step_generator() {
+        UE g = heapU.pop();
+        if (g.gen < 0) {                               // a deferred single entry: evaluate it now
+            HE e; e.cnt = g.cnt; e.simp = g.simp; e.eval = false; evaluate(e);
+            if (!(std::isfinite(thr) && e.key > thr * thr)) heapE.push(e);
+            return;
+        }
+        const int* sv = g.simp.v.data(); const int cnt = g.cnt; const int a = sv[0];
+        int x = nbIdx[g.gen]; int64_t pos = g.gen + 1;
+        if (pos < nbOff[a + 1]) { UE h = g; h.gen = pos; h.key = std::max(nbD2[pos] / 4, g.floor) * LBF; heapU.push(h); }
+        if (x == g.skip) return;
+        for (int i = 0; i < cnt; ++i) if (sv[i] == x) return;
+        const double lim = std::isfinite(thr) ? 4 * thr * thr * (1 + 1e-9) : std::numeric_limits<double>::infinity();
+        double lb = nbD2[g.gen];
+        for (int i = 1; i < cnt; ++i) { double q = 0; const double* A = P(sv[i]); const double* B = P(x); for (int c = 0; c < d; ++c) { double z = A[c] - B[c]; q += z * z; } if (q > lim) return; lb = std::max(lb, q); }
+        if (g.supCnt) {                                 // co-flow source: points inside the ball are handled there
+            Orth<FD> O; O.build(X.data(), d, g.sup.v.data(), g.supCnt - 1);
+            if (inside_sign(O, g.sup.v.data(), g.supCnt - 1, x) < 0) return;
+        }
+        int tv[detail::KV], tc = 0; for (int i = 0, ins = 0; i <= cnt; ++i) { if (!ins && (i == cnt || sv[i] > x)) { tv[tc++] = x; ins = 1; } if (i < cnt) tv[tc++] = sv[i]; }
+        const double key = std::max(lb / 4, g.floor) * LBF;
+        if (!heapU.empty() && key > heapU.top().key && (heapE.empty() || key > heapE.top().key)) {   // not needed yet: defer
+            UE u; u.key = key; u.cnt = tc; u.simp = detail::mkkey(tv, tc); u.gen = -1; u.floor = 0; u.skip = -1; u.supCnt = 0; heapU.push(u); st.deferred++;
+            return;
+        }
+        HE e; e.cnt = tc; e.simp = detail::mkkey(tv, tc); e.eval = false; evaluate(e);
+        if (!(std::isfinite(thr) && e.key > thr * thr)) heapE.push(e);
+        st.pushes++;
+    }
+    // run the generators until none could produce an entry preceding (or joining) the ball of radius^2 'r2'
+    void drain_below(double r2) { while (!heapU.empty() && heapU.top().key <= r2) step_generator(); }
+    void evaluate(HE& e) {   // exact support and squared radius
+        int mask = support_nomemo(e.simp.v.data(), e.cnt);
+        int S[detail::KV], sc = 0; for (int i = 0; i < e.cnt; ++i) if (mask >> i & 1) S[sc++] = e.simp.v[i];
+        e.sup = detail::mkkey(S, sc); e.supCnt = sc; e.key = approx_r2(S, sc); e.eval = true; st.evaluations++;
+        if (getenv("CECH_DEBUG2")) { fprintf(stderr, "  eval ("); for (int i = 0; i < e.cnt; ++i) fprintf(stderr, "%d ", e.simp.v[i]); fprintf(stderr, ") -> sup("); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", S[i]); fprintf(stderr, ") %.6f\n", e.key); }
+    }
+    // pop the next ball's group (entries with odd multiplicity); false if it cancelled entirely
+    bool next_group() {
+        while (true) {
+            if (heapE.empty()) { if (heapU.empty()) return false; step_generator(); continue; }
+            double k0 = heapE.top().key; size_t before = heapE.h.size();
+            drain_below(k0);
+            if (heapE.h.size() == before) break;          // nothing new: the top is the true minimum
+        }
+        HE e = heapE.pop();
+        group.clear(); gsup = e.sup; gsupCnt = e.supCnt; gr2 = e.key;
+        std::vector<std::pair<Key, int>> all{{e.simp, e.cnt}};
+        while (true) {
+            drain_below(gr2);
+            if (heapE.empty() || !(heapE.top().sup == gsup)) break;
+            HE u = heapE.pop(); all.push_back({u.simp, u.cnt});
+        }
+        std::sort(all.begin(), all.end(), [](const std::pair<Key, int>& a, const std::pair<Key, int>& b) { return a.first.v < b.first.v; });
+        for (size_t i = 0; i < all.size();) { size_t j = i; while (j < all.size() && all[j].first == all[i].first) ++j; if ((j - i) & 1) group.push_back(all[i]); i = j; }
+        return !group.empty();
+    }
+    // the group lies in the interval [S, S ∪ I] of a ball with canonical point m: every upper half τ ∋ m is
+    // replaced by δ(τ \ m); entries in the same ball accumulate in the group, the rest go to the heap
+    void reduce_interval(int m, int k) {
+        std::map<std::array<int32_t, detail::KV>, int> G;
+        for (auto& g : group) G[g.first.v] ^= 1;
+        const int* S = gsup.v.data(); const int sc = gsupCnt;
+        Orth<FD> O; O.build(X.data(), d, S, sc - 1);
+        bool progress = true;
+        while (progress) {
+            progress = false;
+            for (auto it = G.begin(); it != G.end(); ++it) {
+                if (!it->second) continue;
+                const int32_t* tv = it->first.data(); bool upper = false; for (int i = 0; i < k + 2; ++i) if (tv[i] == m) upper = true;
+                if (!upper) continue;
+                // σ = τ \ m, a lower k-simplex in this interval
+                int sv[detail::KV], c = 0; for (int i = 0; i < k + 2; ++i) if (tv[i] != m) sv[c++] = tv[i];
+                st.coflows++;
+                it->second = 0;                                       // τ cancels against σ ∪ m in δσ
+                // in-ball cofacets σ ∪ x (x interior, x != m) go into the group; the rest come from a generator
+                const int a = sv[0]; const double lim2 = 4 * gr2 * (1 + 1e-6);
+                for (int64_t p = nbOff[a]; p < nbOff[a + 1] && nbD2[p] <= lim2; ++p) {
+                    int x = nbIdx[p]; if (x == m) continue;
+                    bool mine = false; for (int i = 0; i < c; ++i) if (sv[i] == x) mine = true;
+                    if (mine) continue;
+                    if (inside_sign(O, S, sc - 1, x) < 0) {
+                        int tw[detail::KV], tc = 0; for (int i = 0, ins = 0; i <= c; ++i) { if (!ins && (i == c || sv[i] > x)) { tw[tc++] = x; ins = 1; } if (i < c) tw[tc++] = sv[i]; }
+                        std::array<int32_t, detail::KV> kk; kk.fill(-1); for (int i = 0; i < tc; ++i) kk[i] = tw[i]; G[kk] ^= 1; progress = true;
+                    }
+                }
+                push_generator(sv, c, gr2, m, S, sc);
+                progress = true; break;
+            }
+        }
+        for (auto& g : G) if (g.second) {
+            bool upper = false; for (int i = 0; i < k + 2; ++i) if (g.first[i] == m) upper = true;
+            if (!upper) {
+                if (getenv("CECH_DEBUG")) {
+                    fprintf(stderr, "ball S=("); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", S[i]); fprintf(stderr, ") m=%d r2=%.17g\n interior:", m, gr2);
+                    for (int x = 0; x < n; ++x) if (inside_sign(O, S, sc - 1, x) < 0) fprintf(stderr, " %d", x);
+                    fprintf(stderr, "\n initial group:"); for (auto& q : group) { fprintf(stderr, " ("); for (int i = 0; i < q.second; ++i) fprintf(stderr, "%d ", q.first.v[i]); fprintf(stderr, ")"); }
+                    fprintf(stderr, "\n survivors:"); for (auto& q : G) if (q.second) { fprintf(stderr, " ("); for (int i = 0; i < k + 2; ++i) fprintf(stderr, "%d ", q.first[i]); fprintf(stderr, ")"); }
+                    fprintf(stderr, "\n");
+                }
+                throw std::runtime_error("cech lazy: a lower half survived its interval");
+            }
         }
     }
 
