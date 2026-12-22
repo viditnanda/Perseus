@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <array>
 #include <functional>
+#include <type_traits>
 #include <map>
 #include <unordered_set>
 
@@ -33,7 +34,7 @@ struct Stats {
     size_t input_points = 0, duplicates = 0; int dim = 0; double threshold = 0;
     size_t graph_edges = 0, delaunay_simplices = 0, faces[5] = {0, 0, 0, 0, 0}; long long face_tests = 0; double t_triangulate = 0;
     size_t candidates[5] = {0, 0, 0, 0, 0}, critical[5] = {0, 0, 0, 0, 0};
-    long long predicates = 0, exact_fallbacks = 0, symbolic_decisions = 0, flow_cells = 0, balls = 0, ball_scans = 0, lens_tests = 0, prefiltered = 0, hint_hits = 0, columns = 0, column_adds = 0, exact_compares = 0, symbolic_compares = 0, generators = 0, deferred = 0, pushes = 0, evaluations = 0, coflows = 0;
+    long long predicates = 0, exact_fallbacks = 0, symbolic_decisions = 0, flow_cells = 0, balls = 0, ball_scans = 0, lens_tests = 0, prefiltered = 0, hint_hits = 0, columns = 0, column_adds = 0, exact_compares = 0, symbolic_compares = 0, generators = 0, deferred = 0, fast_supports = 0, pushes = 0, evaluations = 0, coflows = 0;
     double t_neighbors = 0, t_enumerate = 0, t_order = 0, t_morse = 0;
 };
 
@@ -59,9 +60,12 @@ template <class N> struct OrthD {
     // edge vectors live in an inline buffer up to d = 24 (no allocation on the hot paths)
     struct UBuf { N inl[4 * 24]; std::vector<N> big; N* p = inl; void resize(size_t m) { if (m > 4 * 24) { big.resize(m); p = big.data(); } else p = inl; } N& operator[](size_t i) { return p[i]; } const N& operator[](size_t i) const { return p[i]; } };
     int k = 0, d = 0; int v[KV]; N G[4][4], adj[4][4], det; UBuf u;
+    bool fromDist = false;       // built from the squared-distance matrix (filtered predicates only; no u)
     OrthD() = default; OrthD(const OrthD&) = delete; OrthD& operator=(const OrthD&) = delete;
     void build(const double* X, int dd, const int* vs, int kk) {
         k = kk; d = dd; for (int i = 0; i <= k; ++i) v[i] = vs[i];
+        if (std::is_same<N, FD>::value && dist_matrix()) { build_dist(); return; }
+        fromDist = false;
         u.resize((size_t)k * d);
         const double* A = X + (size_t)v[0] * d;
         for (int j = 0; j < k; ++j) { const double* B = X + (size_t)v[j + 1] * d; for (int c = 0; c < d; ++c) u[(size_t)j * d + c] = mkd<N>(B[c], A[c]); }
@@ -79,7 +83,43 @@ template <class N> struct OrthD {
         }
         det = zero<N>(); for (int l = 0; l < k; ++l) det = det + G[0][l] * adj[l][0];
     }
+    // In high dimension every filtered predicate is computed from pairwise squared distances, in O(k^2)
+    // independently of d: G_jl = (D(v0,vj) + D(v0,vl) - D(vj,vl)) / 2, g_l = (D(v0,vl) + D(v0,x) - D(vl,x)) / 2.
+    // An entry carries its own magnitude as error bound; rounding of D is far below the 1e-10 filter.
+    static const double*& dist_matrix() { static thread_local const double* M = nullptr; return M; }
+    static int& dist_n() { static thread_local int m = 0; return m; }
+    static N dentry(int a, int b) { double z = dist_matrix()[(size_t)a * dist_n() + b]; N r; set_fd(r, z); return r; }
+    static void set_fd(FD& r, double z) { r.v = z; r.m = std::fabs(z); }
+    template <class M> static void set_fd(M&, double) {}
+    static N half(const N& a) { N r = a; halve(r); return r; }
+    static void halve(FD& r) { r.v *= 0.5; r.m *= 0.5; }
+    template <class M> static void halve(M&) {}
+    void build_dist() {
+        fromDist = true;
+        for (int j = 0; j < k; ++j) for (int l = j; l < k; ++l) {
+            N z = (j == l) ? dentry(v[0], v[j + 1]) : half(dentry(v[0], v[j + 1]) + dentry(v[0], v[l + 1]) - dentry(v[j + 1], v[l + 1]));
+            G[j][l] = z; G[l][j] = z;
+        }
+        finish();
+    }
+    void finish() {
+        if (k == 0) { det = one<N>(); return; }
+        if (k == 1) { adj[0][0] = one<N>(); det = G[0][0]; return; }
+        for (int i = 0; i < k; ++i) for (int j = 0; j < k; ++j) {
+            int r[3], c[3], a = 0, b = 0;
+            for (int t = 0; t < k; ++t) { if (t != i) r[a++] = t; if (t != j) c[b++] = t; }
+            N m = minor_det(G, r, c, k - 1);
+            adj[j][i] = ((i + j) & 1) ? zero<N>() - m : m;
+        }
+        det = zero<N>(); for (int l = 0; l < k; ++l) det = det + G[0][l] * adj[l][0];
+    }
     N F0(const double* X, int x, N* g) const {
+        if (fromDist) {
+            N yy = dentry(v[0], x);
+            for (int l = 0; l < k; ++l) g[l] = half(dentry(v[0], v[l + 1]) + yy - dentry(v[l + 1], x));
+            N t = zero<N>(); for (int j = 0; j < k; ++j) for (int l = 0; l < k; ++l) t = t + g[j] * adj[j][l] * G[l][l];
+            return det * yy - t;
+        }
         const double* A = X + (size_t)v[0] * d; const double* Y = X + (size_t)x * d;
         N yy = zero<N>(); for (int l = 0; l < k; ++l) g[l] = zero<N>();
         for (int c = 0; c < d; ++c) {
@@ -115,6 +155,8 @@ class Builder {
 
 public:
     Stats st;
+    bool dbg_ = std::getenv("CECH_DEBUG") != nullptr, dbg2_ = std::getenv("CECH_DEBUG2") != nullptr, colstats_ = std::getenv("CECH_COLSTATS") != nullptr;   // read once
+    ~Builder() { if (!DM.empty() && Orth<FD>::dist_matrix() == DM.data()) Orth<FD>::dist_matrix() = nullptr; }
 
     // pts: n*d coordinates (row-major); t: radius threshold (infinity: none)
     FilteredComplex run(const std::vector<double>& pts, int dd, int maxdim, double t, Scale scale) {
@@ -144,6 +186,7 @@ public:
         maxdim = std::max(0, std::min({maxdim, d - 1, 3}));
         detail::Arena* saved = detail::arena(); detail::arena() = &arena_;
         struct Restore { detail::Arena* a; ~Restore() { detail::arena() = a; } } restore{saved};
+        Orth<FD>::dist_matrix() = nullptr;
         prepare(pts); ok = true;
         if (n == 0) return FilteredComplex();
         auto T0 = now();
@@ -309,7 +352,7 @@ public:
                     if (!next_group()) continue;
                     // group: the (k+1)-simplices sharing the ball 'gsup' with odd multiplicity
                     int sc = gsupCnt; int m = ball_m(gsup.v.data(), sc);
-                    if (getenv("CECH_DEBUG")) { fprintf(stderr, "col (%d %d %d) group r2=%.6f sup(", c.v[0], c.v[1], c.cnt > 2 ? c.v[2] : -1, gr2); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", gsup.v[i]); fprintf(stderr, ") m=%d:", m); for (auto& q : group) { fprintf(stderr, " ("); for (int i = 0; i < q.second; ++i) fprintf(stderr, "%d ", q.first.v[i]); fprintf(stderr, ")"); } fprintf(stderr, "\n"); }
+                    if (dbg_) { fprintf(stderr, "col (%d %d %d) group r2=%.6f sup(", c.v[0], c.v[1], c.cnt > 2 ? c.v[2] : -1, gr2); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", gsup.v[i]); fprintf(stderr, ") m=%d:", m); for (auto& q : group) { fprintf(stderr, " ("); for (int i = 0; i < q.second; ++i) fprintf(stderr, "%d ", q.first.v[i]); fprintf(stderr, ")"); } fprintf(stderr, "\n"); }
                     if (m < 0) {
                         if (group.size() != 1 || sc != k + 2) throw std::runtime_error("cech lazy: critical group malformed");
                         Key tk = detail::mkkey(gsup.v.data(), sc);
@@ -334,7 +377,7 @@ public:
                     reduce_interval(m, k);
                 }
                 if (!paired) bars[k].push_back({c.val, std::numeric_limits<double>::infinity()});
-                if (getenv("CECH_COLSTATS")) { static long long last = 0; long long ev = st.evaluations - last; last = st.evaluations; if (ev > 20000) fprintf(stderr, "  column %d (r2 %.4f): %lld evaluations, death %s\n", ci, c.approx, ev, paired ? "finite" : "inf"); }
+                if (colstats_) { static long long last = 0; long long ev = st.evaluations - last; last = st.evaluations; if (ev > 20000) fprintf(stderr, "  column %d (r2 %.4f): %lld evaluations, death %s\n", ci, c.approx, ev, paired ? "finite" : "inf"); }
             }
             cleared.swap(nextCleared);
         }
@@ -379,7 +422,16 @@ private:
         pri.resize(n); uint64_t s = 0x9E3779B97F4A7C15ull;
         for (int i = 0; i < n; ++i) { s ^= s << 13; s ^= s >> 7; s ^= s << 17; pri[i] = (uint32_t)(s >> 11); }
     }
+    std::vector<double> DM;      // squared distances, in high dimension (predicates in O(k^2), independent of d)
+    void distance_matrix() {
+        Orth<FD>::dist_matrix() = nullptr;
+        if (d < 16 || (size_t)n > 8000) return;
+        DM.assign((size_t)n * n, 0.0);
+        for (int i = 0; i < n; ++i) for (int j = i + 1; j < n; ++j) { double s2 = 0; const double* a = P(i); const double* b = P(j); for (int c = 0; c < d; ++c) { double z = a[c] - b[c]; s2 += z * z; } DM[(size_t)i * n + j] = DM[(size_t)j * n + i] = s2; }
+        Orth<FD>::dist_matrix() = DM.data(); Orth<FD>::dist_n() = n;
+    }
     void neighbours() {
+        distance_matrix();
         // pairs at distance <= 2t (with a relative slack; the exact decisions are made later)
         const double lim = std::isfinite(thr) ? 4 * thr * thr * (1 + 1e-6) : std::numeric_limits<double>::infinity();
         std::vector<std::vector<std::pair<double, int>>> L(n);
@@ -562,7 +614,7 @@ private:
     Frame fr[detail::KV + 1];
     bool admissible(const int* s, int cnt) {
         Frame& F = fr[cnt]; F.ok = false;
-        if (!std::isfinite(thr) || cnt < 2) return true;
+        if (!std::isfinite(thr) || cnt < 2 || !DM.empty()) return true;
         st.lens_tests++;
         Orth<FD>& O = ofd; O.build(X.data(), d, s, cnt - 1);
         const int k = cnt - 1;
@@ -622,7 +674,19 @@ private:
     }
 
     // ---------------------------------------------------------------- critical cells
+    double sqd(int a, int b) const {
+        if (!DM.empty()) return DM[(size_t)a * n + b];
+        double q = 0; const double* A = P(a); const double* B = P(b); for (int c = 0; c < d; ++c) { double z = A[c] - B[c]; q += z * z; } return q;
+    }
+    // the canonical floating-point key of a support (every entry with this ball gets the same double)
     double approx_r2(const int* s, int cnt) {
+        if (cnt == 1) return 0;
+        if (cnt == 2) return sqd(s[0], s[1]) / 4;
+        if (cnt == 3) {
+            const double A = sqd(s[1], s[2]), B = sqd(s[0], s[2]), C = sqd(s[0], s[1]);
+            const double den = 2 * (A * B + B * C + C * A) - A * A - B * B - C * C;
+            if (den > 1e-8 * (A + B + C) * (A + B + C)) return A * B * C / den;
+        }
         double r2; if (radius2(s, cnt, r2)) return r2;
         detail::Scope sc; Orth<EX> O; O.build(X.data(), d, s, cnt - 1);
         return eapprox(O.num4().e) / (4 * eapprox(O.det.e));
@@ -786,6 +850,16 @@ private:
     Key gsup; int gsupCnt = 0; double gr2 = 0;
     int support_nomemo(const int* s, int cnt) {
         if (cnt == 1) return 1;
+        if (cnt == 2) return 3;
+        if (cnt == 3) {      // closed form: obtuse at a vertex (by a clear margin) -> the opposite edge; acute -> all three
+            const double A = sqd(s[1], s[2]), B = sqd(s[0], s[2]), C = sqd(s[0], s[1]);
+            const double tol = 1e-9 * (A + B + C);
+            const double ea = A - B - C, eb = B - A - C, ec = C - A - B;    // > 0: obtuse at that vertex
+            if (std::fabs(ea) > tol && std::fabs(eb) > tol && std::fabs(ec) > tol) {
+                st.fast_supports++;
+                if (ea > 0) return 6; if (eb > 0) return 5; if (ec > 0) return 3; return 7;
+            }
+        }
         for (int sz = 2; sz <= cnt; ++sz)
             for (int mask = 1; mask < (1 << cnt); ++mask) {
                 if (__builtin_popcount(mask) != sz) continue;
@@ -851,7 +925,7 @@ private:
         int mask = support_nomemo(e.simp.v.data(), e.cnt);
         int S[detail::KV], sc = 0; for (int i = 0; i < e.cnt; ++i) if (mask >> i & 1) S[sc++] = e.simp.v[i];
         e.sup = detail::mkkey(S, sc); e.supCnt = sc; e.key = approx_r2(S, sc); e.eval = true; st.evaluations++;
-        if (getenv("CECH_DEBUG2")) { fprintf(stderr, "  eval ("); for (int i = 0; i < e.cnt; ++i) fprintf(stderr, "%d ", e.simp.v[i]); fprintf(stderr, ") -> sup("); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", S[i]); fprintf(stderr, ") %.6f\n", e.key); }
+        if (dbg2_) { fprintf(stderr, "  eval ("); for (int i = 0; i < e.cnt; ++i) fprintf(stderr, "%d ", e.simp.v[i]); fprintf(stderr, ") -> sup("); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", S[i]); fprintf(stderr, ") %.6f\n", e.key); }
     }
     // pop the next ball's group (entries with odd multiplicity); false if it cancelled entirely
     bool next_group() {
@@ -909,7 +983,7 @@ private:
         for (auto& g : G) if (g.second) {
             bool upper = false; for (int i = 0; i < k + 2; ++i) if (g.first[i] == m) upper = true;
             if (!upper) {
-                if (getenv("CECH_DEBUG")) {
+                if (dbg_) {
                     fprintf(stderr, "ball S=("); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", S[i]); fprintf(stderr, ") m=%d r2=%.17g\n interior:", m, gr2);
                     for (int x = 0; x < n; ++x) if (inside_sign(O, S, sc - 1, x) < 0) fprintf(stderr, " %d", x);
                     fprintf(stderr, "\n initial group:"); for (auto& q : group) { fprintf(stderr, " ("); for (int i = 0; i < q.second; ++i) fprintf(stderr, "%d ", q.first.v[i]); fprintf(stderr, ")"); }

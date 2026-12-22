@@ -140,6 +140,15 @@ int main(int argc, char** argv) {
             compare("sphere d=" + std::to_string(D) + " #" + std::to_string(t), Z, md, 0.8);
         }
     }
+    // high dimension: the filtered predicates run on the squared-distance matrix
+    for (int t = 0; t < std::max(1, trials / 3); ++t) {
+        int D = 17 + t % 4, n = 12;
+        std::vector<Pt> X(n, Pt(D)); for (auto& p : X) for (auto& c : p) c = U(R);
+        compare("generic d=" + std::to_string(D) + " #" + std::to_string(t), X, 3);
+        compare("generic thr d=" + std::to_string(D) + " #" + std::to_string(t), X, 2, 1.1);
+        for (auto& p : X) for (auto& c : p) c = (double)(R() % 2);
+        compare("int2 d=" + std::to_string(D) + " #" + std::to_string(t), X, 2);
+    }
     // the hypercube {0,1}^d (maximally cospherical) and a line
     for (int D : {3, 4}) { std::vector<Pt> H; for (int m = 0; m < (1 << D); ++m) { Pt p(D); for (int c = 0; c < D; ++c) p[c] = m >> c & 1; H.push_back(p); } compare("cube d=" + std::to_string(D), H, D == 3 ? 2 : 2); }
     { std::vector<Pt> L; for (int i = 0; i < 9; ++i) L.push_back({(double)(i * i % 7), 2.0 * (i * i % 7), 0, 1}); compare("collinear d=4", L, 2); }
