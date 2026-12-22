@@ -112,6 +112,19 @@ static void compare(const std::string& name, const std::vector<Pt>& X, int maxdi
             check(c.bad == b.bad, name + ": Delaunay bad primes '" + c.bad + "' vs '" + b.bad + "'");
         }
     }
+    // the lazy cohomology engine as a backend: F_2, F_3, and Q with its certificate
+    try {
+        cechd::LazyBackend lb(flat(X), D, maxdim, thr, cechd::Scale::Squared);
+        int md = lb.maxdim();
+        Result c; c.f2 = run_field(lb, 2, 0, md, nullptr).bars; c.f3 = run_field(lb, 3, 0, md, nullptr).bars;
+        auto q = certify(lb); c.q = q.first.bars; for (auto& bp : q.second.bad) c.bad += bp.str() + " ";
+        check(same_bars(c.f2, b.f2, maxdim, why), name + ": lazy backend F_2 (" + why + ")");
+        check(same_bars(c.f3, b.f3, maxdim, why), name + ": lazy backend F_3 (" + why + ")");
+        check(same_bars(c.q, b.q, maxdim, why), name + ": lazy backend Q (" + why + ")");
+        check(c.bad == b.bad, name + ": lazy backend bad primes '" + c.bad + "' vs '" + b.bad + "'");
+        CertifyOptions fo; fo.mode = "fast"; auto qf = certify(lb, fo);
+        check(same_bars(qf.first.bars, b.q, maxdim, why), name + ": lazy backend Q, fast mode (" + why + ")");
+    } catch (std::exception& e) { check(false, name + ": lazy backend threw " + e.what()); }
     // the lazy cohomology engine (F_2)
     try {
         cechd::Builder lz; auto L = lz.lazy_f2(flat(X), D, maxdim, thr);

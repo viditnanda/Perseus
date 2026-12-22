@@ -24,6 +24,10 @@
 #include <type_traits>
 #include <map>
 #include <unordered_set>
+#include <mutex>
+#include <memory>
+#include "ring.hpp"
+#include "types.hpp"
 
 namespace perseus {
 namespace cechd {
@@ -36,6 +40,7 @@ struct Stats {
     size_t candidates[5] = {0, 0, 0, 0, 0}, critical[5] = {0, 0, 0, 0, 0};
     long long predicates = 0, exact_fallbacks = 0, symbolic_decisions = 0, flow_cells = 0, balls = 0, ball_scans = 0, lens_tests = 0, prefiltered = 0, hint_hits = 0, columns = 0, column_adds = 0, exact_compares = 0, symbolic_compares = 0, generators = 0, deferred = 0, fast_supports = 0, pushes = 0, evaluations = 0, coflows = 0;
     double t_neighbors = 0, t_enumerate = 0, t_order = 0, t_morse = 0;
+    bool delaunay_capped = false;
 };
 
 namespace detail {
@@ -183,7 +188,9 @@ public:
     // maxdim + 1) that are self-supported with no link vertex strictly inside their ball; ball interiors are
     // searched in the Delaunay graph (restricted to a closed ball it is connected). No threshold. Returns false
     // in 'ok' if the points do not affinely span R^d (the caller then uses run()).
-    FilteredComplex run_delaunay(const std::vector<double>& pts, int dd, int maxdim, Scale scale, bool& ok) {
+    // ok = false: the points do not affinely span R^d, or the triangulation would exceed maxCells cell slots
+    // (then st.delaunay_capped is set); nothing is built
+    FilteredComplex run_delaunay(const std::vector<double>& pts, int dd, int maxdim, Scale scale, bool& ok, size_t maxCells = 0) {
         d = dd; thr = std::numeric_limits<double>::infinity(); st.dim = d; st.threshold = thr;
         maxdim = std::max(0, std::min({maxdim, d - 1, 3}));
         detail::Arena* saved = detail::arena(); detail::arena() = &arena_;
@@ -192,8 +199,8 @@ public:
         prepare(pts); ok = true;
         if (n == 0) return FilteredComplex();
         auto T0 = now();
-        deld::Triangulation T;
-        if (n < d + 1 || !T.build(X.data(), n, d)) { ok = false; return FilteredComplex(); }
+        deld::Triangulation T; T.maxCells = maxCells;
+        if (n < d + 1 || !T.build(X.data(), n, d)) { ok = false; st.delaunay_capped = T.capped; return FilteredComplex(); }
         st.delaunay_simplices = T.st.finite; st.t_triangulate = T.st.seconds;
         delMode = true;
         // Delaunay graph, from the stars (vertex -> incident finite simplices)
@@ -253,7 +260,8 @@ public:
                         int32_t* r = tab[j].find_or_add(ka, kb, added);
                         if (added) {
                             *r = (int32_t)fstate.size(); fstate.push_back(0); fcnt.push_back((signed char)(j + 1));
-                            for (int i = 0; i <= j; ++i) fkeyv.push_back(sub[i]); for (int i = j + 1; i < detail::KV; ++i) fkeyv.push_back(-1);
+                            for (int i = 0; i <= j; ++i) fkeyv.push_back(sub[i]);
+                            for (int i = j + 1; i < detail::KV; ++i) fkeyv.push_back(-1);
                             double r2; bool tr = radius2(sub, j + 1, r2);
                             size_t o = fcen.size(); fcen.resize(o + d);
                             if (tr) {
@@ -314,84 +322,127 @@ public:
     // is reduced by the gradient pair it belongs to (an apparent pair): the upper half τ = σ ∪ m is replaced
     // by δσ; lower halves cancel. Critical entries are pivots or are reduced by an earlier column.
     typedef std::vector<std::vector<std::pair<double, double>>> Bars;
-    Bars lazy_f2(const std::vector<double>& pts, int dd, int maxdim, double t) {
+    typedef std::vector<std::array<int32_t, detail::KV>> LazyClear;    // sorted simplices (vertex lists, -1 padded)
+    // the input, its neighbourhoods and the critical cells of dimension <= maxdim below t
+    int lazy_prepare(const std::vector<double>& pts, int dd, int maxdim, double t) {
         d = dd; thr = t; st.dim = d; st.threshold = t;
         maxdim = std::max(0, std::min({maxdim, d - 1, 3}));
         detail::Arena* saved = detail::arena(); detail::arena() = &arena_;
         struct Restore { detail::Arena* a; ~Restore() { detail::arena() = a; } } restore{saved};
-        prepare(pts);
-        Bars bars(maxdim + 1);
-        if (n == 0) return bars;
+        prepare(pts); lzMax = maxdim;
+        if (n == 0) return maxdim;
         auto T0 = now(); neighbours(); auto T1 = now(); st.t_neighbors = secs(T0, T1);
         enumerate(maxdim); auto T2 = now(); st.t_enumerate = secs(T1, T2);
-        order(); auto T3 = now(); st.t_order = secs(T2, T3);
-        // degree 0: union-find over the critical edges
-        std::vector<int> uf(n); std::iota(uf.begin(), uf.end(), 0);
-        std::function<int(int)> find = [&](int x) { while (uf[x] != x) { uf[x] = uf[uf[x]]; x = uf[x]; } return x; };
-        std::unordered_set<Key, KeyHash> cleared;
-        if (maxdim >= 0) {
+        order(); st.t_order = secs(T2, now());
+        return maxdim;
+    }
+    int lazy_maxdim() const { return lzMax; }
+    // degrees kmin..kmax over any Ring (ring.hpp), in the form the certification expects (types.hpp: BRun)
+    template <class R>
+    BRun<LazyClear> lazy_run(const R& ring, int kmin, int kmax, const LazyClear* cleared_in, Scale scale) {
+        typedef typename R::T T;
+        detail::Arena* saved = detail::arena(); detail::arena() = &arena_;
+        const double* savedM = Orth<FD>::dist_matrix(); int savedN = Orth<FD>::dist_n();
+        if (!DM.empty()) { Orth<FD>::dist_matrix() = DM.data(); Orth<FD>::dist_n() = n; }
+        struct Restore { detail::Arena* a; const double* M; int N; ~Restore() { detail::arena() = a; Orth<FD>::dist_matrix() = M; Orth<FD>::dist_n() = N; } } restore{saved, savedM, savedN};
+        auto val = [&](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
+        const double INF = std::numeric_limits<double>::infinity();
+        BRun<LazyClear> out; out.kmin = kmin;
+        kmax = std::min(kmax, lzMax);
+        out.bars.assign(kmax + 1, {}); out.clear_out.assign(kmax + 1, {});
+        for (int l = 0; l < R::lanes; ++l) out.moduli.push_back(ring.modulus(l));
+        if (n == 0) return out;
+        auto T3 = now();
+        LazyClear cleared;
+        if (kmin == 0) {     // degree 0: union-find over the critical edges
+            std::vector<int> uf(n); std::iota(uf.begin(), uf.end(), 0);
+            auto find = [&](int x) { while (uf[x] != x) { uf[x] = uf[uf[x]]; x = uf[x]; } return x; };
             int comps = n;
             for (const Crit& e : crit[1]) {
                 int a = find(e.v[0]), b = find(e.v[1]);
-                if (a != b) { uf[a] = b; --comps; if (e.val > 0) bars[0].push_back({0.0, e.val}); cleared.insert(detail::mkkey(e.v, 2)); }
+                if (a != b) { uf[a] = b; --comps; if (e.val > 0) out.bars[0].push_back({0.0, val(e.val)}); cleared.push_back(detail::mkkey(e.v, 2).v); }
             }
-            for (int i = 0; i < comps; ++i) bars[0].push_back({0.0, std::numeric_limits<double>::infinity()});
-        }
-        for (int k = 1; k <= maxdim; ++k) {
-            std::unordered_map<Key, int, KeyHash> pivotOf;           // (k+1)-cell -> column (index into crit[k])
-            std::unordered_map<int, std::vector<int>> V;              // column -> critical k-cells of its reduction
-            std::unordered_set<Key, KeyHash> nextCleared;
+            for (int i = 0; i < comps; ++i) out.bars[0].push_back({0.0, INF});
+            std::sort(out.bars[0].begin(), out.bars[0].end()); std::sort(cleared.begin(), cleared.end());
+            out.clear_out[0] = cleared;
+        } else if (cleared_in) cleared = *cleared_in;
+        std::vector<T> pool; std::vector<std::pair<Key, int>> gk; std::vector<T> gc;
+        for (int k = std::max(1, kmin); k <= kmax; ++k) {
+            std::unordered_map<Key, std::pair<int, T>, KeyHash> pivotOf;      // (k+1)-cell -> (column, inverse pivot)
+            std::unordered_map<int, std::vector<std::pair<int, T>>> V;         // column -> its reduction (critical k-cells)
+            LazyClear nextCleared; long long cols = 0; coflowsDeg = 0;
             for (int ci = (int)crit[k].size() - 1; ci >= 0; --ci) {
                 const Crit& c = crit[k][ci];
-                Key ck = detail::mkkey(c.v, c.cnt);
-                if (cleared.count(ck)) continue;
-                st.columns++;
+                if (std::binary_search(cleared.begin(), cleared.end(), detail::mkkey(c.v, c.cnt).v)) continue;
+                st.columns++; cols++; out.columns++;
                 const long long ev0 = st.evaluations;
-                std::vector<int> Vc{ci};
-                heap.clear();
-                push_coboundary(c.v, c.cnt, c.approx);
+                std::vector<std::pair<int, T>> Vc{{ci, ring.one()}};
+                heap.clear(); pool.clear(); pool.push_back(ring.one());
+                push_coboundary(c.v, c.cnt, c.approx, 0);
                 bool paired = false;
                 while (!heap.empty()) {
                     if (columnBudget > 0 && st.evaluations - ev0 > columnBudget) throw BudgetExceeded();
                     if (!next_group()) continue;
-                    // group: the (k+1)-simplices sharing the ball 'gsup' with odd multiplicity
+                    combine(ring, pool, gk, gc);
+                    if (gk.empty()) continue;
                     int sc = gsupCnt; int m = ball_m(gsup.v.data(), sc);
-                    if (dbg_) { fprintf(stderr, "col (%d %d %d) group r2=%.6f sup(", c.v[0], c.v[1], c.cnt > 2 ? c.v[2] : -1, gr2); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", gsup.v[i]); fprintf(stderr, ") m=%d:", m); for (auto& q : group) { fprintf(stderr, " ("); for (int i = 0; i < q.second; ++i) fprintf(stderr, "%d ", q.first.v[i]); fprintf(stderr, ")"); } fprintf(stderr, "\n"); }
                     if (m < 0) {
-                        if (group.size() != 1 || sc != k + 2) throw std::runtime_error("cech lazy: critical group malformed");
+                        if (gk.size() != 1 || sc != k + 2) throw std::runtime_error("cech lazy: critical group malformed");
                         Key tk = detail::mkkey(gsup.v.data(), sc);
+                        const T cv = gc[0];
                         auto it = pivotOf.find(tk);
                         if (it == pivotOf.end()) {
-                            pivotOf[tk] = ci; V[ci] = Vc; nextCleared.insert(tk);
-                            if (gr2 > c.approx) bars[k].push_back({c.val, gr2});
+                            if (ring.partly_zero(cv)) out.unlucky = true;
+                            const double bd = val(c.val), dd = std::max(bd, val(precise_r2(gsup.v.data(), sc)));   // as order() values cells
+                            if (!ring.is_pm1(cv)) { Pivot pv; pv.k = k; pv.key = (uint64_t)ci; pv.birth = bd; pv.death = dd; ring.store(cv, pv); out.nonunit.push_back(std::move(pv)); }
+                            pivotOf.emplace(tk, std::make_pair(ci, ring.inv(cv)));
+                            std::sort(Vc.begin(), Vc.end(), [](const std::pair<int, T>& x, const std::pair<int, T>& y) { return x.first < y.first; });
+                            std::vector<std::pair<int, T>> mv;
+                            for (size_t a = 0; a < Vc.size();) { size_t b = a; T s2 = ring.zero(); while (b < Vc.size() && Vc[b].first == Vc[a].first) s2 = ring.add(s2, Vc[b++].second); if (!ring.is_zero(s2)) mv.push_back({Vc[a].first, s2}); a = b; }
+                            V.emplace(ci, std::move(mv));
+                            nextCleared.push_back(tk.v);
+                            if (gr2 > c.approx) out.bars[k].push_back({bd, dd});
                             paired = true; break;
                         }
-                        // add the earlier column (F_2: symmetric difference of V)
-                        for (int o : V[it->second]) {
-                            auto f = std::find(Vc.begin(), Vc.end(), o);
-                            if (f != Vc.end()) Vc.erase(f); else Vc.push_back(o);
-                            const Crit& oc = crit[k][o]; push_coboundary(oc.v, oc.cnt, oc.approx);
+                        // add a multiple of the earlier column; the group entry cancels against its pivot
+                        const T factor = ring.neg(ring.mul(cv, it->second.second));
+                        for (const auto& ov : V[it->second.first]) {
+                            T f2 = ring.mul(factor, ov.second); Vc.push_back({ov.first, f2});
+                            pool.push_back(f2); const Crit& oc = crit[k][ov.first]; push_coboundary(oc.v, oc.cnt, oc.approx, (int32_t)pool.size() - 1);
                         }
-                        // the group entry itself cancels against the added column's pivot (already in the heap)
-                        heap_push_entry(group[0].first, group[0].second, gr2, gsup, gsupCnt, true);
-                        st.column_adds++;
+                        pool.push_back(cv);
+                        heap_push_entry(gk[0].first, gk[0].second, gr2, gsup, gsupCnt, true, (int32_t)pool.size() - 1, 1);
+                        st.column_adds++; out.additions++;
                         continue;
                     }
-                    // a non-critical ball: reduce its upper halves by their gradient partners
-                    reduce_interval(m, k);
+                    reduce_interval(ring, pool, m, k, gk, gc);
                 }
-                if (!paired) bars[k].push_back({c.val, std::numeric_limits<double>::infinity()});
-                if (colstats_) { static long long last = 0; long long ev = st.evaluations - last; last = st.evaluations; if (ev > 20000) fprintf(stderr, "  column %d (r2 %.4f): %lld evaluations, death %s\n", ci, c.approx, ev, paired ? "finite" : "inf"); }
+                if (!paired) out.bars[k].push_back({val(c.val), INF});
             }
-            cleared.swap(nextCleared);
+            // the matrix reduced in degree k has at most cols + coflows columns (critical cells and the gradient
+            // partners whose coboundaries were added), and every row (a (k+1)-simplex) has k+2 entries ±1
+            const double s2 = (double)(cols + coflowsDeg);
+            out.note_bound(k, s2 * 0.5 * std::log2((double)k + 2), s2);
+            std::sort(out.bars[k].begin(), out.bars[k].end());
+            std::sort(nextCleared.begin(), nextCleared.end());
+            out.clear_out[k] = nextCleared; cleared.swap(nextCleared);
         }
-        st.t_morse = secs(T3, now());
+        st.t_morse += secs(T3, now());
+        return out;
+    }
+    // F_2, all degrees (squared radii): the prototype interface
+    Bars lazy_f2(const std::vector<double>& pts, int dd, int maxdim, double t) {
+        int md = lazy_prepare(pts, dd, maxdim, t);
+        Bars bars(md + 1);
+        if (n == 0) return bars;
+        BRun<LazyClear> r = lazy_run(GF2(), 0, md, nullptr, Scale::Squared);
+        for (int k = 0; k <= md; ++k) for (auto& b : r.bars[k]) bars[k].push_back({b.birth, b.death});
         return bars;
     }
 
 private:
     detail::Arena arena_;
-    int n = 0, d = 0; double thr = 0;
+    int n = 0, d = 0; double thr = 0; int lzMax = 0;
     std::vector<double> X;              // deduplicated, in lexicographic order: the rank of point i is i
     std::vector<uint32_t> pri;          // fixed random priorities (canonical interior points)
     std::vector<int64_t> nbOff; std::vector<int32_t> nbIdx; std::vector<double> nbD2;   // neighbours by distance
@@ -683,6 +734,12 @@ private:
         double q = 0; const double* A = P(a); const double* B = P(b); for (int c = 0; c < d; ++c) { double z = A[c] - B[c]; q += z * z; } return q;
     }
     // the canonical floating-point key of a support (every entry with this ball gets the same double)
+    // the squared radius of a support as order() computes it for the critical cells (the explicit routes)
+    double precise_r2(const int* S, int sc) {
+        double r2; if (radius2(S, sc, r2)) return r2;
+        Crit c; c.cnt = sc; for (int i = 0; i < sc; ++i) c.v[i] = S[i];
+        detail::Scope scope; EX nm, dn; exact_value(c, nm, dn); return eapprox(nm.e) / (4 * eapprox(dn.e));
+    }
     double approx_r2(const int* s, int cnt) {
         if (cnt == 1) return 0;
         if (cnt == 2) return sqd(s[0], s[1]) / 4;
@@ -818,12 +875,12 @@ private:
     }
 
     // ---------------------------------------------------------------- lazy coboundary machinery
-    struct HE { double key; bool eval; int cnt; Key simp; Key sup; int supCnt; };   // key: r^2 (or a lower bound)
+    struct HE { double key; bool eval; int cnt; Key simp; Key sup; int supCnt; int32_t cid = 0; int8_t sg = 1; };   // coefficient: sg * pool[cid]   // key: r^2 (or a lower bound)
     // a pending source of entries: either one cofacet (gen < 0) or the cofacets σ ∪ x of σ = simp, x running
     // through the distance-sorted neighbour list of σ[0] from position gen; key: a lower bound on the next
     // entry's r^2. 'skip' (the canonical point) and, if supCnt > 0, the points inside the ball 'sup' are
     // left out (co-flows put those into the interval being reduced).
-    struct UE { double key; int cnt; Key simp; int64_t gen; double floor; int skip; Key sup; int supCnt; };
+    struct UE { double key; int cnt; Key simp; int64_t gen; double floor; int skip; Key sup; int supCnt; int32_t cid = 0; int8_t sg = 1; };
     struct UCmp { bool operator()(const UE& a, const UE& b) const { return a.key > b.key; } };
     struct ECmp {          // exact order of evaluated entries (by ball, then by simplex); heap "less" = after
         Builder* B;
@@ -861,7 +918,7 @@ private:
             const double ea = A - B - C, eb = B - A - C, ec = C - A - B;    // > 0: obtuse at that vertex
             if (std::fabs(ea) > tol && std::fabs(eb) > tol && std::fabs(ec) > tol) {
                 st.fast_supports++;
-                if (ea > 0) return 6; if (eb > 0) return 5; if (ec > 0) return 3; return 7;
+                return ea > 0 ? 6 : eb > 0 ? 5 : ec > 0 ? 3 : 7;
             }
         }
         for (int sz = 2; sz <= cnt; ++sz)
@@ -878,26 +935,26 @@ private:
             }
         throw std::runtime_error("cech: internal error (no support)");
     }
-    void heap_push_entry(const Key& simp, int cnt, double key, const Key& sup, int supCnt, bool eval) {
-        HE e; e.key = key; e.eval = eval; e.cnt = cnt; e.simp = simp; e.sup = sup; e.supCnt = supCnt;
+    void heap_push_entry(const Key& simp, int cnt, double key, const Key& sup, int supCnt, bool eval, int32_t cid, int8_t sg) {
+        HE e; e.key = key; e.eval = eval; e.cnt = cnt; e.simp = simp; e.sup = sup; e.supCnt = supCnt; e.cid = cid; e.sg = sg;
         heapE.push(e); st.pushes++;
     }
     static constexpr double LBF = 1 - 1e-8;      // lower bounds shrunk so that they stay lower bounds despite rounding
-    void push_generator(const int* sv, int cnt, double floor, int skip, const int* S, int sc) {
+    void push_generator(const int* sv, int cnt, double floor, int skip, const int* S, int sc, int32_t cid) {
         const int a = sv[0];
         if (nbOff[a] == nbOff[a + 1]) return;
-        UE g; g.cnt = cnt; g.simp = detail::mkkey(sv, cnt); g.gen = nbOff[a]; g.floor = floor; g.skip = skip;
+        UE g; g.cid = cid; g.sg = 1; g.cnt = cnt; g.simp = detail::mkkey(sv, cnt); g.gen = nbOff[a]; g.floor = floor; g.skip = skip;
         g.supCnt = sc; g.sup = sc ? detail::mkkey(S, sc) : Key{};
         g.key = std::max(nbD2[g.gen] / 4, floor) * LBF;
         heapU.push(g); st.generators++;
     }
     // the cofacets σ ∪ x of σ (x outside the ball of σ), lazily; 'r2s' is σ's squared radius
-    void push_coboundary(const int* s, int cnt, double r2s) { push_generator(s, cnt, r2s, -1, nullptr, 0); }
+    void push_coboundary(const int* s, int cnt, double r2s, int32_t cid) { push_generator(s, cnt, r2s, -1, nullptr, 0, cid); }
     // take the next item from the generator heap: emit one entry (evaluated, or deferred with a better bound)
     void step_generator() {
         UE g = heapU.pop();
         if (g.gen < 0) {                               // a deferred single entry: evaluate it now
-            HE e; e.cnt = g.cnt; e.simp = g.simp; e.eval = false; evaluate(e);
+            HE e; e.cnt = g.cnt; e.simp = g.simp; e.eval = false; e.cid = g.cid; e.sg = g.sg; evaluate(e);
             if (!(std::isfinite(thr) && e.key > thr * thr)) heapE.push(e);
             return;
         }
@@ -913,13 +970,14 @@ private:
             Orth<FD> O; O.build(X.data(), d, g.sup.v.data(), g.supCnt - 1);
             if (inside_sign(O, g.sup.v.data(), g.supCnt - 1, x) < 0) return;
         }
-        int tv[detail::KV], tc = 0; for (int i = 0, ins = 0; i <= cnt; ++i) { if (!ins && (i == cnt || sv[i] > x)) { tv[tc++] = x; ins = 1; } if (i < cnt) tv[tc++] = sv[i]; }
+        int tv[detail::KV], tc = 0, px = 0; for (int i = 0, ins = 0; i <= cnt; ++i) { if (!ins && (i == cnt || sv[i] > x)) { px = tc; tv[tc++] = x; ins = 1; } if (i < cnt) tv[tc++] = sv[i]; }
+        const int8_t sg = (px & 1) ? (int8_t)-g.sg : g.sg;      // [σ ∪ x : σ] = (-1)^(position of x)
         const double key = std::max(lb / 4, g.floor) * LBF;
         if (!heapU.empty() && key > heapU.top().key && (heapE.empty() || key > heapE.top().key)) {   // not needed yet: defer
-            UE u; u.key = key; u.cnt = tc; u.simp = detail::mkkey(tv, tc); u.gen = -1; u.floor = 0; u.skip = -1; u.supCnt = 0; heapU.push(u); st.deferred++;
+            UE u; u.key = key; u.cnt = tc; u.simp = detail::mkkey(tv, tc); u.gen = -1; u.floor = 0; u.skip = -1; u.supCnt = 0; u.cid = g.cid; u.sg = sg; heapU.push(u); st.deferred++;
             return;
         }
-        HE e; e.cnt = tc; e.simp = detail::mkkey(tv, tc); e.eval = false; evaluate(e);
+        HE e; e.cnt = tc; e.simp = detail::mkkey(tv, tc); e.eval = false; e.cid = g.cid; e.sg = sg; evaluate(e);
         if (!(std::isfinite(thr) && e.key > thr * thr)) heapE.push(e);
         st.pushes++;
     }
@@ -931,7 +989,7 @@ private:
         e.sup = detail::mkkey(S, sc); e.supCnt = sc; e.key = approx_r2(S, sc); e.eval = true; st.evaluations++;
         if (dbg2_) { fprintf(stderr, "  eval ("); for (int i = 0; i < e.cnt; ++i) fprintf(stderr, "%d ", e.simp.v[i]); fprintf(stderr, ") -> sup("); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", S[i]); fprintf(stderr, ") %.6f\n", e.key); }
     }
-    // pop the next ball's group (entries with odd multiplicity); false if it cancelled entirely
+    // pop the entries of the next ball (raw: one per heap entry, sorted by simplex); false if there are none
     bool next_group() {
         while (true) {
             if (heapE.empty()) { if (heapU.empty()) return false; step_generator(); continue; }
@@ -940,64 +998,72 @@ private:
             if (heapE.h.size() == before) break;          // nothing new: the top is the true minimum
         }
         HE e = heapE.pop();
-        group.clear(); gsup = e.sup; gsupCnt = e.supCnt; gr2 = e.key;
-        std::vector<std::pair<Key, int>> all{{e.simp, e.cnt}};
+        gsup = e.sup; gsupCnt = e.supCnt; gr2 = e.key;
+        rawg.clear(); rawg.push_back(e);
         while (true) {
             drain_below(gr2);
             if (heapE.empty() || !(heapE.top().sup == gsup)) break;
-            HE u = heapE.pop(); all.push_back({u.simp, u.cnt});
+            rawg.push_back(heapE.pop());
         }
-        std::sort(all.begin(), all.end(), [](const std::pair<Key, int>& a, const std::pair<Key, int>& b) { return a.first.v < b.first.v; });
-        for (size_t i = 0; i < all.size();) { size_t j = i; while (j < all.size() && all[j].first == all[i].first) ++j; if ((j - i) & 1) group.push_back(all[i]); i = j; }
-        return !group.empty();
+        std::sort(rawg.begin(), rawg.end(), [](const HE& a, const HE& b) { return a.simp.v < b.simp.v; });
+        return true;
+    }
+    std::vector<HE> rawg;
+    // the group of the current ball: the simplices of nonzero total coefficient
+    template <class R>
+    void combine(const R& ring, const std::vector<typename R::T>& pool, std::vector<std::pair<Key, int>>& gk, std::vector<typename R::T>& gc) const {
+        gk.clear(); gc.clear();
+        for (size_t i = 0; i < rawg.size();) {
+            size_t j = i; typename R::T c = ring.zero();
+            while (j < rawg.size() && rawg[j].simp == rawg[i].simp) { const auto& v = pool[rawg[j].cid]; c = ring.add(c, rawg[j].sg > 0 ? v : ring.neg(v)); ++j; }
+            if (!ring.is_zero(c)) { gk.push_back({rawg[i].simp, rawg[i].cnt}); gc.push_back(c); }
+            i = j;
+        }
     }
     // the group lies in the interval [S, S ∪ I] of a ball with canonical point m: every upper half τ ∋ m is
-    // replaced by δ(τ \ m); entries in the same ball accumulate in the group, the rest go to the heap
-    void reduce_interval(int m, int k) {
-        std::map<std::array<int32_t, detail::KV>, int> G;
-        for (auto& g : group) G[g.first.v] ^= 1;
+    // cancelled by adding a multiple of δ(τ \ m) ([τ : τ \ m] = ±1); entries in the same ball accumulate in the
+    // group, the rest come from a generator; the lower halves must cancel
+    template <class R>
+    void reduce_interval(const R& ring, std::vector<typename R::T>& pool, int m, int k, const std::vector<std::pair<Key, int>>& gk, const std::vector<typename R::T>& gc) {
+        typedef typename R::T T;
+        std::map<std::array<int32_t, detail::KV>, T> G;
+        auto acc = [&](const std::array<int32_t, detail::KV>& key, const T& v) { auto it = G.find(key); if (it == G.end()) G.emplace(key, v); else it->second = ring.add(it->second, v); };
+        for (size_t i = 0; i < gk.size(); ++i) acc(gk[i].first.v, gc[i]);
         const int* S = gsup.v.data(); const int sc = gsupCnt;
         Orth<FD> O; O.build(X.data(), d, S, sc - 1);
         bool progress = true;
         while (progress) {
             progress = false;
             for (auto it = G.begin(); it != G.end(); ++it) {
-                if (!it->second) continue;
-                const int32_t* tv = it->first.data(); bool upper = false; for (int i = 0; i < k + 2; ++i) if (tv[i] == m) upper = true;
-                if (!upper) continue;
-                // σ = τ \ m, a lower k-simplex in this interval
+                if (ring.is_zero(it->second)) continue;
+                const int32_t* tv = it->first.data(); int pm = -1; for (int i = 0; i < k + 2; ++i) if (tv[i] == m) pm = i;
+                if (pm < 0) continue;
                 int sv[detail::KV], c = 0; for (int i = 0; i < k + 2; ++i) if (tv[i] != m) sv[c++] = tv[i];
-                st.coflows++;
-                it->second = 0;                                       // τ cancels against σ ∪ m in δσ
-                // in-ball cofacets σ ∪ x (x interior, x != m) go into the group; the rest come from a generator
+                st.coflows++; coflowsDeg++;
+                const T f = (pm & 1) ? it->second : ring.neg(it->second);     // f [τ : σ] = -a
+                it->second = ring.zero();
                 const int a = sv[0]; const double lim2 = 4 * gr2 * (1 + 1e-6);
                 for (int64_t p = nbOff[a]; p < nbOff[a + 1] && nbD2[p] <= lim2; ++p) {
                     int x = nbIdx[p]; if (x == m) continue;
                     bool mine = false; for (int i = 0; i < c; ++i) if (sv[i] == x) mine = true;
                     if (mine) continue;
                     if (inside_sign(O, S, sc - 1, x) < 0) {
-                        int tw[detail::KV], tc = 0; for (int i = 0, ins = 0; i <= c; ++i) { if (!ins && (i == c || sv[i] > x)) { tw[tc++] = x; ins = 1; } if (i < c) tw[tc++] = sv[i]; }
-                        std::array<int32_t, detail::KV> kk; kk.fill(-1); for (int i = 0; i < tc; ++i) kk[i] = tw[i]; G[kk] ^= 1; progress = true;
+                        int tw[detail::KV], tc = 0, px = 0; for (int i = 0, ins = 0; i <= c; ++i) { if (!ins && (i == c || sv[i] > x)) { px = tc; tw[tc++] = x; ins = 1; } if (i < c) tw[tc++] = sv[i]; }
+                        std::array<int32_t, detail::KV> kk; kk.fill(-1); for (int i = 0; i < tc; ++i) kk[i] = tw[i];
+                        acc(kk, (px & 1) ? ring.neg(f) : f); progress = true;
                     }
                 }
-                push_generator(sv, c, gr2, m, S, sc);
+                pool.push_back(f);
+                push_generator(sv, c, gr2, m, S, sc, (int32_t)pool.size() - 1);
                 progress = true; break;
             }
         }
-        for (auto& g : G) if (g.second) {
+        for (auto& g : G) if (!ring.is_zero(g.second)) {
             bool upper = false; for (int i = 0; i < k + 2; ++i) if (g.first[i] == m) upper = true;
-            if (!upper) {
-                if (dbg_) {
-                    fprintf(stderr, "ball S=("); for (int i = 0; i < sc; ++i) fprintf(stderr, "%d ", S[i]); fprintf(stderr, ") m=%d r2=%.17g\n interior:", m, gr2);
-                    for (int x = 0; x < n; ++x) if (inside_sign(O, S, sc - 1, x) < 0) fprintf(stderr, " %d", x);
-                    fprintf(stderr, "\n initial group:"); for (auto& q : group) { fprintf(stderr, " ("); for (int i = 0; i < q.second; ++i) fprintf(stderr, "%d ", q.first.v[i]); fprintf(stderr, ")"); }
-                    fprintf(stderr, "\n survivors:"); for (auto& q : G) if (q.second) { fprintf(stderr, " ("); for (int i = 0; i < k + 2; ++i) fprintf(stderr, "%d ", q.first[i]); fprintf(stderr, ")"); }
-                    fprintf(stderr, "\n");
-                }
-                throw std::runtime_error("cech lazy: a lower half survived its interval");
-            }
+            if (!upper) throw std::runtime_error("cech lazy: a lower half survived its interval");
         }
     }
+    long long coflowsDeg = 0;
 
     // ---------------------------------------------------------------- the gradient flow over Z
     const Chain& flow(const int* s, int cnt) {
@@ -1058,6 +1124,30 @@ private:
         }
         return C;
     }
+};
+
+// The lazy engine as a certification backend (certify.hpp): every run(ring, ...) reuses one prepared Builder.
+// Runs are serialised (the Builder's caches and heaps are shared), so the reruns of a certification may be
+// requested from several threads.
+class LazyBackend {
+public:
+    typedef Builder::LazyClear Clear;
+    bool keep_zero_length = false;      // zero-length bars are never produced
+    // budget > 0: the first run gives up (Builder::BudgetExceeded) when a column spends more evaluations
+    LazyBackend(const std::vector<double>& pts, int d, int maxdim, double t, Scale scale, long long budget = -1)
+        : B(new Builder()), sc(scale) { B->columnBudget = budget; md = B->lazy_prepare(pts, d, maxdim, t); }
+    int maxdim() const { return md; }
+    template <class R>
+    BRun<Clear> run(const R& ring, int kmin, int kmax, const Clear* in) const {
+        std::lock_guard<std::mutex> g(mu);
+        BRun<Clear> r = B->lazy_run(ring, kmin, kmax, in, sc);
+        B->columnBudget = -1;           // later runs repeat the same combinatorics
+        return r;
+    }
+    const Stats& stats() const { return B->st; }
+private:
+    std::unique_ptr<Builder> B; Scale sc; int md = 0;
+    mutable std::mutex mu;
 };
 
 }  // namespace cechd

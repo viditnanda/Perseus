@@ -18,6 +18,7 @@
 #include "perseus/laurent.hpp"
 #include "perseus/torsion.hpp"
 #include "perseus/cech3.hpp"
+#include "perseus/cech_any.hpp"
 #include <thread>
 #include <cmath>
 
@@ -222,9 +223,49 @@ static py::dict solve_chain(FilteredComplex C, int maxdim, bool zero_length, con
 
 // Cech / alpha filtration of points in R^3: the Morse complex over Z (valid by construction, see
 // tests/t_cech3.cpp), solved like any explicit complex; integral/image/torsion go through the reduction.
+// Points in R^d, d != 3 (or an engine asked for): cech_any.hpp chooses the route
+static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, const std::string& scale,
+                               const std::string& engine, bool integral, py::object image, const SolveOpts& o) {
+    const int D = (int)points.shape(1);
+    std::vector<double> X(points.data(), points.data() + points.size());
+    int md = std::max(0, std::min({maxdim, D - 1, 3}));
+    cechd::Scale sc = cech3::parse_scale(scale);
+    cechd::ChooseOptions co; co.engine = engine; co.coeff = o.coeff; co.fp = o.fp;
+    co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
+    cechd::Choice ch; bool gave_up = false;
+    { py::gil_scoped_release nogil; ch = cechd::choose(X, D, md, sc, co); if (ch.lazy && (integral || !image.is_none() || o.torsion)) ch = cechd::explicit_certified(X, D, md, sc, co); }
+    auto info_of = [&](const cechd::Choice& c) {
+        const cechd::Stats& s = c.lazy ? c.lazy->stats() : c.stats;
+        py::dict info;
+        info["dimension"] = D; info["points"] = s.input_points; info["duplicates"] = s.duplicates;
+        info["engine"] = c.engine; info["reason"] = c.reason; info["lazy_gave_up"] = gave_up;
+        if (c.engine == "explicit") { info["threshold"] = c.threshold; info["rounds"] = c.rounds; }
+        if (c.engine == "delaunay") info["delaunay_simplices"] = s.delaunay_simplices;
+        py::list cc; for (int k = 0; k <= std::min(4, md + 1); ++k) cc.append(s.critical[k]); info["critical_cells"] = py::tuple(cc);
+        return info;
+    };
+    py::dict res;
+    if (ch.lazy) {
+        try { res = solve(*ch.lazy, o); res["cech"] = info_of(ch); return res; }
+        catch (const cechd::Builder::BudgetExceeded&) { gave_up = true; py::gil_scoped_release nogil; ch = cechd::explicit_certified(X, D, md, sc, co); }
+    }
+    py::dict info = info_of(ch);
+    FilteredComplex C = std::move(ch.complex);
+    if (integral || !image.is_none() || o.torsion) res = solve_chain(std::move(C), md, false, "auto", true, integral, image, o);
+    else {
+        Prepared P(C); FilteredComplex().dim.swap(C.dim);
+        ExplicitBackend be(P, md, auto_direction(P, std::min(md, std::max(P.D, 0))));
+        res = solve(be, o);
+    }
+    res["cech"] = info;
+    return res;
+}
+
 static py::dict solve_cech(py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, const std::string& scale,
-                           bool integral, py::object image, const SolveOpts& o) {
-    if (points.ndim() != 2 || points.shape(1) != 3) throw std::invalid_argument("cech: points must be an (n, 3) array");
+                           bool integral, py::object image, const SolveOpts& o, const std::string& engine = "auto") {
+    if (points.ndim() != 2 || points.shape(1) < 1) throw std::invalid_argument("cech: points must be an (n, d) array");
+    if (engine != "auto" && engine != "delaunay" && engine != "lazy" && engine != "explicit") throw std::invalid_argument("cech: engine must be 'auto', 'delaunay', 'lazy' or 'explicit'");
+    if (points.shape(1) != 3 || (engine != "auto" && engine != "delaunay")) return solve_cech_any(points, maxdim, scale, engine, integral, image, o);
     std::vector<double> xyz(points.data(), points.data() + points.size());
     int md = std::max(0, std::min(maxdim, 2));
     cech3::Stats cs; FilteredComplex C; cech3::Scale sc = cech3::parse_scale(scale);
@@ -413,17 +454,19 @@ PYBIND11_MODULE(_perseus, m) {
 
     m.def("cech", [](py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, std::string scale, bool integral, py::object image,
                      py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target,
-                     bool torsion, std::string classify_by) {
+                     bool torsion, std::string classify_by, std::string engine) {
         SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by;
-        return solve_cech(points, maxdim, scale, integral, image, o);
+        return solve_cech(points, maxdim, scale, integral, image, o, engine);
     }, py::arg("points"), py::arg("maxdim") = 2, py::arg("scale") = "radius", py::arg("integral") = false, py::arg("image") = py::none(),
-       COMMON_ARGS, TORSION_ARGS,
-       "Cech persistence of a point cloud in R^3 (an (n, 3) array). In R^3 the Cech, Delaunay-Cech and alpha filtrations\n"
-       "have the same barcode, so this is also alpha persistence (perseus.alpha is the same function).\n"
-       "scale: 'radius' (default), 'squared' (r^2, GUDHI's alpha convention) or 'diameter'. maxdim <= 2.\n"
-       "Computed on the Morse complex over Z of the Cech radius function (exact predicates; no general position\n"
+       COMMON_ARGS, TORSION_ARGS, py::arg("engine") = "auto",
+       "Cech persistence of a point cloud in R^d (an (n, d) array). The Cech, Delaunay-Cech and alpha filtrations have\n"
+       "the same barcode, so this is also alpha persistence (perseus.alpha is the same function).\n"
+       "scale: 'radius' (default), 'squared' (r^2, GUDHI's alpha convention) or 'diameter'. maxdim <= 3 (and <= d - 1).\n"
+       "Computed on the discrete gradient of the Cech radius function over Z (exact predicates; no general position\n"
        "assumed), so coeff, mode, integral, image and torsion work as for any explicit complex.\n"
-       "r['cech'] reports the triangulation, the critical cells and the timings.");
+       "engine: 'auto' (default), or for d != 3 'delaunay' (critical faces of the Delaunay triangulation; d <= 5, and\n"
+       "d = 6 for maxdim >= 2, under auto), 'lazy' (lazy cohomology, for high dimension) or 'explicit' (the Morse\n"
+       "complex below a certified threshold). r['cech'] reports the engine, the critical cells and the timings.");
 
     m.def("cells", [](std::vector<std::tuple<int, double, std::vector<std::pair<int32_t, int64_t>>>> cells, int maxdim, bool zero_length,
                       std::string direction, bool reduce, bool integral, py::object image, py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target,

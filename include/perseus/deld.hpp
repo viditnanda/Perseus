@@ -77,7 +77,9 @@ public:
     std::vector<char> hvalid; std::vector<signed char> hsign, osign; std::vector<double> HM, HE_;   // hull hyperplane cache
     Stats st;
 
-    // false if the points do not affinely span R^d
+    size_t maxCells = 0;        // > 0: give up (build returns false, capped = true) beyond this many cell slots
+    bool capped = false;
+    // false if the points do not affinely span R^d (or the cap was hit)
     bool build(const double* pts, int npts, int dim, uint64_t seed = 7) {
         auto T0 = std::chrono::steady_clock::now();
         X = pts; n = npts; d = dim; INF = n;
@@ -89,7 +91,7 @@ public:
         start(init);
         std::vector<char> used(n, 0); for (int v : init) used[v] = 1;
         std::vector<int> order = insertion_order(seed, used);
-        for (int p : order) insert(p);
+        for (int p : order) { insert(p); if (maxCells && alive.size() > maxCells) { capped = true; return false; } }
         st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - T0).count();
         for (size_t s = 0; s < alive.size(); ++s) if (alive[s]) { st.alive++; if (finite((int)s)) st.finite++; }
         return true;
