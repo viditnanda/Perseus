@@ -155,6 +155,8 @@ class Builder {
 
 public:
     Stats st;
+    struct BudgetExceeded : std::runtime_error { BudgetExceeded() : std::runtime_error("cech lazy: a column exceeded its budget") {} };
+    long long columnBudget = -1;   // lazy engine: evaluations one column may spend before giving up (-1: no limit)
     bool dbg_ = std::getenv("CECH_DEBUG") != nullptr, dbg2_ = std::getenv("CECH_DEBUG2") != nullptr, colstats_ = std::getenv("CECH_COLSTATS") != nullptr;   // read once
     ~Builder() { if (!DM.empty() && Orth<FD>::dist_matrix() == DM.data()) Orth<FD>::dist_matrix() = nullptr; }
 
@@ -344,11 +346,13 @@ public:
                 Key ck = detail::mkkey(c.v, c.cnt);
                 if (cleared.count(ck)) continue;
                 st.columns++;
+                const long long ev0 = st.evaluations;
                 std::vector<int> Vc{ci};
                 heap.clear();
                 push_coboundary(c.v, c.cnt, c.approx);
                 bool paired = false;
                 while (!heap.empty()) {
+                    if (columnBudget > 0 && st.evaluations - ev0 > columnBudget) throw BudgetExceeded();
                     if (!next_group()) continue;
                     // group: the (k+1)-simplices sharing the ball 'gsup' with odd multiplicity
                     int sc = gsupCnt; int m = ball_m(gsup.v.data(), sc);
