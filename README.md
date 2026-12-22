@@ -8,13 +8,13 @@ One run gives you:
 * the complete list of *bad primes* — the p for which F_p coefficients give a different barcode — and, for each, exactly which intervals change,
 * the exact rational values of all non-unit pivots, which explain where the torsion lives.
 
-Beyond simplicial and cubical complexes, Perseus 6 takes filtered simplicial sets, nerves of finite categories and arbitrary filtered chain complexes over Z, and returns integral information: the torsion of the homology, the image of H_*(K_s; Z) → H_*(K_t; Z), the F_p barcode of every bad prime, and the torsion of H_q(K_t; Z) at every step of a filtration (for instance along a Linial–Meshulam process; see [Torsion along a filtration](#torsion-along-a-filtration)). It computes magnitude homology of graphs over Z, torsion included, and handles chain complexes over the Laurent ring Z[t, t^-1] (infinite cyclic covers, Novikov homology). For finite solvable groups it computes H_*(G; Z) exactly and the mod-p cohomology ring (dimensions, minimal generators, products) from a polycyclic presentation, through the Anick resolution rather than the bar construction. See [Chain complexes over Z and beyond](#chain-complexes-over-z-and-beyond).
+Beyond simplicial and cubical complexes, Perseus 6 takes filtered simplicial sets, nerves of finite categories and arbitrary filtered chain complexes over Z, and returns integral information: the torsion of the homology, the image of H_*(K_s; Z) → H_*(K_t; Z), the F_p barcode of every bad prime, and the torsion of H_q(K_t; Z) at every step of a filtration (for instance along a Linial–Meshulam process; see [Torsion along a filtration](#torsion-along-a-filtration)). It computes magnitude homology of graphs over Z, torsion included, and handles chain complexes over the Laurent ring Z[t, t^-1] (infinite cyclic covers, Novikov homology). For point clouds in R³ it computes Čech and alpha persistence (in R³ the two have the same barcode) from its own exact Delaunay triangulation, with the Q certificate. The Čech barcode depends on the field more often than one might guess: for 100,000 uniform random points in the unit cube, 2 is a bad prime (three H1 bars change). See [Čech and alpha persistence of point clouds](#čech-and-alpha-persistence-of-point-clouds). For finite solvable groups it computes H_*(G; Z) exactly and the mod-p cohomology ring (dimensions, minimal generators, products) from a polycyclic presentation, through the Anick resolution rather than the bar construction. See [Chain complexes over Z and beyond](#chain-complexes-over-z-and-beyond).
 
 The Q reduction is exact, so the certificate is a proof: int64 arithmetic while it fits, at about the cost of an F_p run, and exact big rationals in degrees where it overflows, as on torsion-heavy inputs. `--mode fast` runs modulo random 62-bit primes instead and reports a rigorous bound on the probability of error; it is not a proof, and says so. See [docs/CERTIFICATE.md](docs/CERTIFICATE.md).
 
 Perseus 6 is a rewrite from scratch. It does not read the old Perseus 4/5 input formats directly; `tools/convert_legacy.py` turns old files into new ones (see [Old Perseus files](#old-perseus-files)).
 
-**New to Perseus?** [`examples/`](examples/README.md) has nine short examples, each as a shell script and as a Python script, from point clouds and images to integral homology, magnitude homology and finite groups. What changed since 6.0 is in [CHANGELOG.md](CHANGELOG.md).
+**New to Perseus?** [`examples/`](examples/README.md) has ten short examples, each as a shell script and as a Python script, from point clouds and images to integral homology, magnitude homology and finite groups. What changed since 6.0 is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
@@ -27,6 +27,7 @@ make                 # builds ./perseus (C++17 with 128-bit integers: g++ or cla
 make test            # differential tests (needs Ripser / Perseus 5 / p2ref; skips what is missing)
 make test-chain      # chain complexes over Z, simplicial sets, magnitude homology, Laurent coefficients
 make test-pcgroup    # finite groups: integral homology and mod-p cohomology rings (pc groups and the Sylow route)
+make test-cech       # Čech / alpha in R^3 against a brute-force Čech complex, degenerate inputs included
 make examples        # runs every example in examples/ (the Python ones need the module)
 cd python && pip install --no-build-isolation .   # Python module `perseus` (needs pybind11, numpy)
 ```
@@ -36,6 +37,7 @@ cd python && pip install --no-build-isolation .   # Python module `perseus` (nee
 ```
 perseus points cloud.txt --maxdim 2                  # Rips over Q + bad-prime certificate (stdout: Ripser style)
 perseus points cloud.txt --maxdim 2 --coeff 2        # just F_2
+perseus points cloud3d.txt --filtration cech         # Čech (= alpha) persistence of a point cloud in R^3, H<=2
 perseus bin32 dist.bin --maxdim 3 --threshold 1.8 out   # writes out_k.txt, out_betti.txt, out_cert.json
 perseus simplices complex.txt --fp 2,3               # also print the F_2 and F_3 barcodes
 perseus npy image.npy --periodic 0                  # cubical complex of an image, periodic in axis 0
@@ -83,7 +85,7 @@ The big cyclic group is 2^2 · 5^2 · 479 · 22303 · 1157339 · p with p a 117-
 
 | format | contents |
 |---|---|
-| `points` | one point per line, whitespace or comma separated (Euclidean Rips) |
+| `points` | one point per line, whitespace or comma separated (Euclidean Rips; with `--filtration cech` or `alpha`, Čech persistence of points in R³, values by `--scale radius` (default), `squared` (GUDHI's alpha values) or `diameter`) |
 | `distance` | full distance matrix |
 | `lower-distance` | strictly lower triangle of a distance matrix, row by row (Ripser's format); `inf` = no edge |
 | `bin32`, `bin64` | binary lower triangle, float32 / float64 (Ripser's `binary` format) |
@@ -135,6 +137,7 @@ perseus.flag([(0, 1, 0.5), (1, 2, 0.7)], vertex_births=[0, 0, 0.2])   # clique f
 perseus.cells([(0, 0.0, []), (1, 1.0, []), (2, 2.0, [(1, 12)])])   # Moore space M(Z/12, 1): bad primes [2, 3]
 perseus.rips(points=X, coeff=3)                 # plain F_3
 perseus.rips(points=X, mode="proved")           # exact arithmetic throughout (also "fast", seed=..., target=...)
+perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^3 (perseus.alpha is the same function)
 ```
 
 Chain complexes over Z, simplicial sets, nerves, magnitude homology and Laurent coefficients:
@@ -183,6 +186,20 @@ H0 uses union-find whenever every 1-cell has boundary ±(v − w).
   * Apparent pairs in the remaining levels are recognised implicitly.
   * The design follows Ripser (lazy coboundaries, clearing, apparent pairs).
 * **Active H1 enumeration** in the homology direction, for `--maxdim 1`, in the style of RedZeD.
+
+## Čech and alpha persistence of point clouds
+
+`perseus points cloud.txt --filtration cech` (or `alpha`; Python `perseus.cech`, `perseus.alpha`) computes the Čech persistence of a finite set of points in R³, through H2. A simplex enters at the radius of its smallest enclosing ball. In R³ the alpha (Delaunay) filtration has the same barcode (Bauer–Edelsbrunner), so the two names run the same code. Values are radii by default; `--scale squared` gives squared radii, GUDHI's convention for alpha complexes, and `--scale diameter` gives diameters.
+
+Perseus builds the Delaunay triangulation itself, exactly. It then keeps only the critical cells of the Čech radius function, which are the Delaunay simplices whose enclosing ball has nothing inside (Bjerkevik–Giunti–Schenfisch–Scolamiero call them uncrowded), and writes down the Morse complex over Z of the gradient on the rest. That complex is filtered chain-homotopy equivalent to the Čech filtration and much smaller than the Delaunay complex: for 100,000 uniform random points the triangulation has 672,046 tetrahedra, while the Morse complex has 388,173 edges, 460,474 triangles and 172,300 tetrahedra, exactly one cell per finite bar endpoint. It goes to the explicit engine, so everything in this README applies to it: the Q barcode with its certificate of bad primes, `--coeff p`, `--integral`, `--image`, `--torsion`. The full Delaunay complex, which GUDHI builds and reduces, is never built.
+
+* **Exact.** Every geometric decision is a filtered floating-point predicate with an exact fallback (Shewchuk's expansions). Filtration values are compared as exact rationals: two simplices whose values are equal get the same double, and the order of unequal values is the true one. Points with dyadic coordinates (integers, grids, anything with few binary digits) take an integer path.
+* **Degenerate inputs are fine.** Cospherical, coplanar, collinear and repeated points are handled by one symbolic perturbation (lexicographic, as in CGAL) shared by the triangulation and the radius function. Repeated points only add bars of length zero. Flat inputs are lifted by a few far-away padding points whose cells come after every real cell and are dropped.
+* **Only what is asked for.** Critical cells are formed up to dimension maxdim + 1 only.
+
+The field matters here more than one might guess. For 100,000 uniform random points in the unit cube, the Čech barcode over Q differs from the one over F_2 (and GUDHI) in three H1 bars, and Perseus reports 2 as a bad prime with exactly those bars; an independent reduction over F_3 agrees with Q.
+
+The implementation is in `include/perseus/cech3.hpp`; `docs/TECHNIQUES.md` §1.16–1.21 and §4.9 describe it and credit the methods it uses. Timings against GUDHI are under [Benchmarks](#čech-and-alpha-measured-11-dec-2026-2-core-xeon). Only R³ for now; see the roadmap.
 
 ## Chain complexes over Z and beyond
 
@@ -329,6 +346,44 @@ These two tables are the single source of truth for cubical timings. Both were m
   * reduction 12.8 s: degree 1 7.9 s, degree 2 4.9 s.
 
   The reduction used to dominate. Degree 1 alone took 26–29 s while its long working columns were binary heaps, which keep duplicate rows until they surface. They are now bit trees with a coefficient array (`bitcol.hpp`, after PHAT; `docs/TECHNIQUES.md` §1.13), where duplicates cancel on arrival, for every coefficient ring. Before that, two other remedies were tried, and both were slower. Storing the reductions (V) instead of the reduced columns, as Ripser does, merged 5–9× more entries and took 10× longer. Reducing degree 1 by homology took 83 s. On smooth inputs the reduction is negligible, and the gradient and the path sums dominate.
+
+### Čech and alpha (measured 11 Dec 2026, 2-core Xeon)
+
+`bench/vs_gudhi_cech.py` (Intel Xeon @ 2.30 GHz, 2 cores, 7.8 GB; g++ 13.3; GUDHI Python 3.13.0; GUDHI C++ at commit 62eb3b5 with CGAL 5.6). Each tool runs in its own process with one thread and a 6.5 GB address-space cap, on the same points held in memory, and times its own computation (not generating the points). Times are medians of 3 runs up to 100,000 points and single runs above. Memory is the peak resident size of the process, Python included. Values are squared radii, GUDHI's convention.
+
+* *Perseus*: `perseus.cech(X, maxdim, scale="squared")`, over Q (proved certificate with bad primes; the default) and over F_2.
+* *GUDHI Python*: `AlphaComplex(points=X).create_simplex_tree()` (default precision `safe`), pruned to the 2-skeleton for H≤1, then `compute_persistence(homology_coeff_field=2)`.
+* *GUDHI C++*: `Alpha_complex_3d` (FAST, float values) on a CGAL triangulation, a simplex tree and persistent cohomology over F_2 (`bench/gudhi3d.cpp`, built against the GUDHI and CGAL headers).
+* *Check*: for every input up to 300,000 points, Perseus's F_2 barcode is compared with GUDHI's exact mode (`precision="exact"`) in every degree, values matched to 1e-9 relative.
+
+| points | degrees | Perseus, Q certified | Perseus, F_2 | GUDHI Python (F_2) | GUDHI C++ 3D (F_2) | F_2 barcode = GUDHI exact | bad primes |
+|---|---|---|---|---|---|---|---|
+| uniform in the cube, 100,000 | H≤1 | 2.64 s / 0.21 GB | 2.49 s / 0.21 GB | 11.06 s / 0.87 GB | 16.82 s / 0.86 GB | yes | 2 (3 bars) |
+| uniform in the cube, 100,000 | H≤2 | 5.17 s / 0.28 GB | 4.85 s / 0.28 GB | 12.37 s / 0.87 GB | 19.66 s / 0.85 GB | yes | 2 (3 bars) |
+| 50 Gaussian clusters, 100,000 | H≤1 | 2.43 s / 0.20 GB | 2.26 s / 0.20 GB | 10.70 s / 0.86 GB | 17.53 s / 0.85 GB | yes | none |
+| 50 Gaussian clusters, 100,000 | H≤2 | 3.96 s / 0.32 GB | 3.96 s / 0.32 GB | 12.44 s / 0.86 GB | 19.16 s / 0.84 GB | yes | none |
+| noisy sphere, 100,000 | H≤1 | 1.13 s / 0.11 GB | 1.12 s / 0.11 GB | 7.66 s / 0.75 GB | 10.93 s / 0.73 GB | yes | none |
+| noisy sphere, 100,000 | H≤2 | 2.85 s / 0.27 GB | 3.19 s / 0.27 GB | 9.44 s / 0.75 GB | 14.44 s / 0.72 GB | yes | none |
+| noisy torus, 100,000 | H≤1 | 1.55 s / 0.13 GB | 1.68 s / 0.13 GB | 10.53 s / 0.77 GB | 13.02 s / 0.75 GB | yes | none |
+| noisy torus, 100,000 | H≤2 | 3.73 s / 0.30 GB | 3.61 s / 0.30 GB | 9.97 s / 0.77 GB | 12.08 s / 0.74 GB | yes | none |
+| integer grid 46³, 97,336 | H≤1 | 1.87 s / 0.17 GB | 1.86 s / 0.17 GB | 6.22 s / 0.75 GB | 8.25 s / 0.76 GB | yes | none |
+| integer grid 46³, 97,336 | H≤2 | 3.19 s / 0.26 GB | 2.74 s / 0.25 GB | 6.54 s / 0.78 GB | 8.78 s / 0.78 GB | yes | none |
+| FCC lattice, 97,556 | H≤1 | 2.35 s / 0.30 GB | 2.41 s / 0.30 GB | 23.07 s / 0.80 GB | 7.21 s / 0.76 GB | yes | none |
+| FCC lattice, 97,556 | H≤2 | 3.07 s / 0.33 GB | 3.12 s / 0.33 GB | 25.43 s / 0.86 GB | 9.55 s / 0.76 GB | yes | none |
+| uniform in the cube, 300,000 | H≤1 | 8.71 s / 0.56 GB | 8.07 s / 0.56 GB | 40.10 s / 2.40 GB | 66.98 s / 2.59 GB | yes | 2 (4 bars) |
+| uniform in the cube, 300,000 | H≤2 | 14.57 s / 0.76 GB | 13.66 s / 0.76 GB | 43.79 s / 2.40 GB | 57.91 s / 2.50 GB | yes | 2 (4 bars) |
+| 50 Gaussian clusters, 300,000 | H≤1 | 6.30 s / 0.56 GB | 7.54 s / 0.56 GB | 32.76 s / 2.42 GB | 60.36 s / 2.57 GB | yes | none |
+| 50 Gaussian clusters, 300,000 | H≤2 | 16.26 s / 0.92 GB | 16.41 s / 0.92 GB | 43.06 s / 2.39 GB | 55.60 s / 2.49 GB | yes | none |
+| noisy sphere, 300,000 | H≤1 | 3.60 s / 0.26 GB | 3.90 s / 0.26 GB | 28.68 s / 2.21 GB | 42.20 s / 2.17 GB | yes | none |
+| noisy sphere, 300,000 | H≤2 | 10.19 s / 0.70 GB | 9.84 s / 0.70 GB | 31.61 s / 2.21 GB | 45.07 s / 2.14 GB | yes | none |
+| noisy torus, 300,000 | H≤1 | 4.55 s / 0.32 GB | 4.66 s / 0.32 GB | 27.69 s / 2.23 GB | 39.85 s / 2.20 GB | yes | none |
+| noisy torus, 300,000 | H≤2 | 10.91 s / 0.70 GB | 11.77 s / 0.70 GB | 33.23 s / 2.23 GB | 44.38 s / 2.17 GB | yes | none |
+| uniform in the cube, 1,000,000 | H≤1 | 34.88 s / 1.62 GB | 33.23 s / 1.58 GB | out of memory | out of memory | not checked | 2 (16 bars) |
+| uniform in the cube, 1,000,000 | H≤2 | 64.60 s / 2.44 GB | 59.98 s / 2.44 GB | out of memory | out of memory | not checked | 2 (16 bars) |
+
+Every Q barcode is proved. Through H1 Perseus is 4–8× faster than GUDHI Python on the uniform, clustered, sphere and torus inputs, and uses an eighth to a quarter of the memory. Through H2 it is 2.4–3.3× faster. GUDHI has to build and store every Delaunay simplex even when only H0 and H1 are wanted; Perseus builds the Morse complex only up to the dimension asked for. GUDHI's C++ 3D path, timed with its float filtration, is slower than its Python path here except on the FCC lattice, where GUDHI Python's `safe` mode spends its time on the many cospherical points. At 1,000,000 points both GUDHI runs run out of memory; Perseus needs 1.6 GB through H1 and 2.4 GB through H2.
+
+The last column is the bad-prime certificate over Q. For uniform random points in the cube, 2 is a bad prime at every size measured: the Q and F_2 barcodes differ in 3, 4 and 16 H1 bars at 100,000, 300,000 and 1,000,000 points. GUDHI computes over one prime field per run, F_2 here, and has no way to tell when the field matters. On the 100,000-point cloud the three Q bars were confirmed by an independent reduction of the Morse complex over F_3. The other inputs have no bad primes.
 
 ### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
 
@@ -536,6 +591,7 @@ Two things differ from the old programs:
 * **Cubical engines:** `make test-cubical` (`tests/t_cubical_morse.cpp`) runs the discrete-gradient engine against the classic one on random grids with heavy ties, absent cells and nearly distinct values. It compares barcodes over F_2, F_3, F_5 and Q (int64 and multi-modular), with and without zero-length bars, and from every degree with clearing data. It also compares certificates in auto and fast mode. It checks the Morse complex itself: every column is recomputed by recursion over gradient paths, along with the filtration order, δδ = 0, and the apparent pairs. It also covers degenerate shapes (axes of length 0, 1 and 2, very elongated grids, a single cube, grids entirely absent or constant) and the int64 guard: with the bound on path sums lowered, the engine must refuse, and the default must fall back to the classic engine.
 * **Chain complexes, simplicial sets, magnitude, Laurent:** `make test-chain`. `tests/t_chain.cpp`: Smith forms (with the bigint fallback), integral homology and images on RP^2 and two-stage filtrations, minimal spheres, torus, Klein bottle, RP^2 as simplicial sets, BZ/2, BZ/3, BS_3 (H_3 = Z/6), nerves with non-identity endomorphisms, suspensions, weighted poset nerves against order complexes, and on random complexes that the algebraic Morse reduction preserves barcodes over F_2, F_3, F_5 and Q, bad primes, integral homology and every image. `tests/t_magnitude.cpp`: the integral answer reduced by universal coefficients against field reductions of the unreduced complexes (trees, cycles, random graphs, directed and not), and the Z/2 of the Kaneta–Yoshinaga graph of RP^2. `tests/t_laurent.cpp`: Alexander polynomials of knots by Fox calculus, Z[t, t^-1]/(2, t + 1), the cylinder covering the torus, and on random complexes the Q(t) and F_p(t) barcodes against the rank function, the bad irreducibles against evaluation at t = t0 through the explicit engine, and the homology over Q[t, t^-1] and F_p[t, t^-1] against evaluation. `tests/t_howell.cpp`: the Howell sweeps against plain F_p reductions (pairs) and brute-force enumeration of spans modulo p^k (lengths), in one-word and BigInt arithmetic. The Python suite checks torsion trajectories against a Smith form at every t on random chain complexes, and that sweeps and reruns classify alike.
 * **Finite groups:** `make test-pcgroup`. `tests/t_pcgroup.cpp`: closed forms (cyclic groups of composite order, elementary abelian groups and their rings, generalised quaternion groups to order 64, dihedral groups against Handel's formula, S_3), the Künneth formula on direct products (mixed primes and mixed relative orders), universal coefficients between the integral and the mod-p engines for every group and every prime dividing its order, H_n(G; Z) against HAP for 12 groups of orders 8–32 (A_4, S_4 and SL(2,3) among them), mod-2 and mod-3 rings (dimensions and generator degrees) against the Green–King database through degree 10 for SmallGroup(64, 138), (128, 1000), (27, 3) and (27, 4), the F_p splitting (its cycles and cocycles are dual bases) and agreement of the two product modes, and rejection of tables that are not groups and sequences that are not pcgs; and the Sylow route: H_n(G; Z) against HAP for A_5, PSL(2,7), A_6, A_7 and M_11, mod-p rings against the Green–King database and the literature (M_11 and M_12 mod 2, A_5 mod 2 and 5, PSL(2,7) mod 7), universal coefficients between its integral and mod-p results for every prime, agreement with the direct engine on S_4, GL(2,3) and (C4 × C4) : S3, and rejection of inconsistent inputs; and maps and persistence: Ellis–King's lower central persistence matrix of D_64, 18 series (quotient series L, L_p, D, Z and subgroup series of groups of orders 16 to 81) against HAP's persistence matrices in degrees 1 to 3 (and all 341 such series of the groups of orders 16, 27, 32 and 81 in a one-off sweep), functoriality, naturality of cup products under the induced maps, and rejection of maps that are not homomorphisms.
+* **Čech / alpha:** `make test-cech` (`tests/t_cech3.cpp`) compares the Čech engine with a brute-force Čech complex (every simplex up to dimension 3 with its smallest enclosing ball) over F_2, F_3 and Q, bad primes included, on generic points, small integers, grids, cospherical, coplanar, collinear and repeated points and an FCC lattice piece. It also checks invariance under permuting and rescaling the points, the three value scales, and d∘d = 0 over Z. `bench/vs_gudhi_cech.py` compares with GUDHI's exact alpha complex on the benchmark inputs.
 * **Examples:** `make examples` (`examples/run_all.sh`) runs every example in `examples/`, command line and Python; CI runs it on every push.
 * **Fuzzing:** `tests/fuzz_cubical.py` drives the Python module against the explicit complex (F_2, F_3, and Q with bad primes, with absent cells) and against CubicalRipser (F_2). It uses value distributions built for ties: few integer levels, quantised smooth fields, step functions, ±0, extreme magnitudes, plus degenerate shapes.
 
@@ -543,6 +599,7 @@ The current tree passes all of them.
 
 ## Limitations and roadmap
 
+* Čech and alpha persistence are for points in R³ only (H0–H2). On large clouds building the Morse complex takes most of the time, not the reduction.
 * Dense Rips inputs (distance matrices) are still n × n; point clouds and graphs go through the sparse route when it pays.
 * Classifying many candidate primes dominates on torsion-heavy inputs. On explicit complexes the small candidates are settled in batches by Howell sweeps when that is cheaper (2.2–6× faster on the benchmarks above). Candidates of at least 2^63 are still one run each, and implicit Rips and cubical inputs still rerun every candidate.
 * Laurent coefficients cover Q(t), Q[t, t^-1], its residue fields and F_p(t), F_p[t, t^-1], not Z[t, t^-1] itself; images over Q[t, t^-1] are not computed yet. Finite twisted coefficients (Z[t]/(t^n − 1), for Milnor fibres) are planned.
@@ -567,6 +624,7 @@ Vidit Nanda (Perseus, 2010–). Perseus 6 builds on ideas from:
 * I. Obayashi and M. Yoshiwaki, field choice and torsion;
 * J. Luo and G. Henselman-Petrusek, interval decomposition over a PID and field choice;
 * J.-D. Boissonnat and C. Maria, multi-field persistence and modular reconstruction;
+* U. Bauer and H. Edelsbrunner, the Morse theory of Čech and Delaunay complexes; M. B. Bjerkevik, B. Giunti, M. Schenfisch and M. Scolamiero, uncrowded simplices (Veločech); J. R. Shewchuk, robust geometric predicates; O. Devillers and M. Teillaud, symbolic perturbation of Delaunay triangulations; N. Amenta, S. Choi and G. Rote, BRIO; A. Bowyer and D. F. Watson, incremental Delaunay triangulation (the Čech/alpha engine);
 * D. Anick, K. S. Brown, E. Sköldberg, M. Jöllenbeck and V. Welker: Anick resolutions as Morse complexes of rewriting systems (the finite-group engine); G. Ellis's HAP and the Green–King database of cohomology rings, which serve as ground truth.
 
 ## Citing

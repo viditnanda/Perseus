@@ -155,6 +155,17 @@ def trefoil():
         fh.write("0 0\n1 0 0:t-1\n1 0 0:t-1\n2 0 1:t^2-t+1 2:-t^2+t-1\n")
 
 
+def torus_3d():
+    """2000 points near a torus in R^3 (radii 1 and 0.35): for the Cech / alpha filtration, two long H1 bars
+    (the tube closes at r ~ 0.35, the hole at r ~ 0.65) and one H2 bar (the solid torus inside)."""
+    rng = np.random.default_rng(3)
+    u, v = rng.uniform(0, 2 * np.pi, 2000), rng.uniform(0, 2 * np.pi, 2000)
+    X = np.c_[(1 + 0.35 * np.cos(v)) * np.cos(u), (1 + 0.35 * np.cos(v)) * np.sin(u), 0.35 * np.sin(v)] + rng.normal(scale=0.01, size=(2000, 3))
+    with open(path("torus_3d.txt"), "w") as fh:
+        fh.write("# 2000 points near a torus in R^3, radii 1 and 0.35 (examples/data/make_data.py)\n")
+        np.savetxt(fh, X, fmt="%.6f")
+
+
 if __name__ == "__main__":
     circle(); rp2_points(); images(); torus_lower_star(); rp2_two_stage(); linial_meshulam()
-    simplicial_set(); magnitude_graphs(); trefoil()
+    simplicial_set(); magnitude_graphs(); trefoil(); torus_3d()
