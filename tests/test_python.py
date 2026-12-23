@@ -80,6 +80,20 @@ check("cech integer grid: H1 bars [0.25, 0.5), H2 bars [0.5, 0.75) in squared ra
 ri = perseus.cech(X, integral=True)
 check("cech integral homology of the whole (contractible) complex", [h["free"] for h in ri["integral"]["homology"]][:1] == [1] and all(h["free"] == 0 and not h["torsion"] for h in ri["integral"]["homology"][1:]), ri["integral"]["homology"])
 check("cech report", r["cech"]["integral_coordinates"] and r["cech"]["critical_cells"][0] == len(X) and r["cech"]["affine_dimension"] == 3, r["cech"])
+# cech in R^d: Python == command line for each engine; the engines agree with one another
+_s = rng.normal(size=(300, 3)); _s /= np.linalg.norm(_s, axis=1)[:, None]
+_cechd_inputs = [("uniform R4", rng.random((300, 4)), 2), ("RP2 in R4", np.c_[_s[:, 0] ** 2 - _s[:, 1] ** 2, _s[:, 0] * _s[:, 1], _s[:, 0] * _s[:, 2], _s[:, 1] * _s[:, 2]], 2),
+                 ("uniform R8", rng.random((150, 8)), 1)]
+for name, X, md in _cechd_inputs:
+    path = f"{TMP}/cechd_{name.replace(' ', '_')}.txt"; np.savetxt(path, X, fmt="%.17g")
+    ref = None
+    for eng in ("auto", "delaunay", "lazy", "explicit"):
+        if eng == "delaunay" and X.shape[1] > 6: continue
+        r = perseus.cech(X, maxdim=md, engine=eng)
+        compare(f"cech {name} engine {eng}", r, ["points", path, "--filtration", "cech", "--maxdim", str(md), "--engine", eng])
+        if ref is None: ref = r
+        else: check(f"cech {name}: {eng} = auto", py_bars(r) == py_bars(ref) and sorted(r["certificate"]["bad_primes"]) == sorted(ref["certificate"]["bad_primes"]))
+    check(f"cech {name}: engine reported", ref["cech"]["engine"] in ("delaunay", "lazy", "explicit"), ref["cech"])
 
 # a sparse cloud large enough for the automatic sparse route
 X = rng.random((3000, 3)); np.savetxt(f"{TMP}/big.txt", X)

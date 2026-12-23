@@ -16,6 +16,7 @@
 #include "perseus/pc_maps.hpp"
 #include "perseus/laurent.hpp"
 #include "perseus/cech3.hpp"
+#include "perseus/cech_any.hpp"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -32,7 +33,7 @@ static const char* USAGE =
 "usage: perseus <format> <input> [<output prefix>] [options]\n"
 "\n"
 "formats:  points | distance | lower-distance | bin32 | bin64    Vietoris-Rips of a point cloud / distances\n"
-"                                                                (points in R^3 with --filtration cech: Cech / alpha)\n"
+"                                                                (points with --filtration cech: Cech / alpha in R^d)\n"
 "          flag                                                  clique filtration of a weighted graph\n"
 "          cubical | npy | cubes                                 cubical complexes (dense text, numpy, sparse)\n"
 "          simplices | cells                                     simplicial / general cell complexes\n"
@@ -62,10 +63,13 @@ static const char* USAGE =
 "  --fp p,q,...     also report the barcodes over these prime fields\n"
 "  --maxdim d       highest homological degree (Rips/flag default 1, otherwise the top dimension)\n"
 "  --threshold r    Rips/flag: ignore edges longer than r (default: enclosing radius)\n"
-"  --filtration f   points: rips (default) | cech | alpha. cech and alpha are the same filtration up to\n"
-"                   homotopy in R^3 (same barcode): points must have 3 coordinates; maxdim defaults to 2.\n"
-"                   Built as its Morse complex over Z (exact predicates, no general position assumed), so\n"
-"                   --coeff, --mode, --integral and --torsion all apply\n"
+"  --filtration f   points: rips (default) | cech | alpha. cech and alpha have the same barcode (the\n"
+"                   Delaunay-Cech complex is homotopy equivalent at every radius); points in any R^d;\n"
+"                   maxdim defaults to 2 (at most 3). Exact predicates, no general position assumed; the\n"
+"                   filtration is reduced by its discrete gradient, so --coeff, --mode, --integral and --torsion\n"
+"                   all apply. Engines (--engine): R^3 has its own; elsewhere auto chooses between\n"
+"                   delaunay (d <= 5, and d = 6 for maxdim >= 2), lazy (high dimension) and explicit (a\n"
+"                   certified threshold), see TECHNIQUES.md\n"
 "  --scale s        cech/alpha values: radius (default) | squared (r^2, GUDHI's alpha convention) | diameter\n"
 "  --periodic a,b   cubical/npy: periodic axes (0-based)\n"
 "  --no-classify    Q mode: list candidate primes but do not rerun to classify them\n"
@@ -437,8 +441,36 @@ int main(int argc, char** argv) {
         if (f == "points" && o.filtration != "rips") {
             // Cech / alpha filtration of points in R^3, as its Morse complex over Z (cech3.hpp)
             RipsInput P = read_points(is);
-            if (P.n > 0 && P.pdim != 3) { fprintf(stderr, "--filtration %s: points must have 3 coordinates (got %d)\n", o.filtration.c_str(), P.pdim); return 1; }
             if (o.maxdim < 0) o.maxdim = 2;
+            if (o.engine != "auto" && o.engine != "delaunay" && o.engine != "lazy" && o.engine != "explicit") { fprintf(stderr, "--engine with --filtration %s: auto, delaunay, lazy or explicit\n", o.filtration.c_str()); return 1; }
+            if (P.n > 0 && P.pdim != 3) {
+                // R^d (cech_any.hpp): the Delaunay route, the lazy engine, or the explicit Morse complex at a certified threshold
+                const int D = P.pdim; const cechd::Scale sc = cech3::parse_scale(o.scale);
+                o.maxdim = std::max(0, std::min({o.maxdim, D - 1, 3}));
+                cechd::ChooseOptions co; co.engine = o.engine; co.coeff = o.coeff.empty() ? "Q" : o.coeff; co.fp = o.fp;
+                co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads;
+                auto tc0 = std::chrono::steady_clock::now();
+                auto report = [&](const cechd::Choice& ch, const char* extra) {
+                    if (!o.stats) return;
+                    const cechd::Stats& s = ch.lazy ? ch.lazy->stats() : ch.stats;
+                    fprintf(stderr, "  [cech in R^%d: %zu points (%zu duplicates removed); engine %s (%s)%s", D, s.input_points, s.duplicates, ch.engine.c_str(), ch.reason.c_str(), extra);
+                    if (ch.engine == "explicit") fprintf(stderr, "; threshold %.6g after %d round%s", ch.threshold, ch.rounds, ch.rounds == 1 ? "" : "s");
+                    if (ch.engine == "delaunay") fprintf(stderr, "; %zu Delaunay simplices, triangulate %.3f s", s.delaunay_simplices, s.t_triangulate);
+                    fprintf(stderr, "; critical cells"); for (int k = 0; k <= std::min(4, o.maxdim + 1); ++k) fprintf(stderr, " %zu", s.critical[k]);
+                    fprintf(stderr, "; %.3f s]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - tc0).count());
+                };
+                cechd::Choice ch = cechd::choose(P.pts, D, o.maxdim, sc, co);
+                if (ch.lazy && (o.integral || o.image || o.torsion)) ch = cechd::explicit_certified(P.pts, D, o.maxdim, sc, co, std::sqrt(ch.lazy->max_critical_r2()));   // these need the complex
+                if (ch.lazy) {
+                    report(ch, "");
+                    try { return solve(*ch.lazy, o); }
+                    catch (const cechd::Builder::BudgetExceeded&) {
+                        ch = cechd::explicit_certified(P.pts, D, o.maxdim, sc, co, std::sqrt(ch.lazy->max_critical_r2())); report(ch, ", after the lazy engine met a long column");
+                    }
+                } else report(ch, "");
+                in.complex = std::move(ch.complex);
+                goto built;
+            }
             cech3::Stats cs;
             in.complex = cech3::morse_complex(P.pts, o.maxdim, cech3::parse_scale(o.scale), &cs);
             if (o.maxdim > 2) o.maxdim = 2;
@@ -756,6 +788,7 @@ int main(int argc, char** argv) {
                         ? " (an old Perseus format: convert the file with tools/convert_legacy.py)" : "", USAGE);
             return 1;
         }
+      built:
         lap("read and build input");
 
         if (in.is_rips) {

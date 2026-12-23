@@ -27,7 +27,7 @@ make                 # builds ./perseus (C++17 with 128-bit integers: g++ or cla
 make test            # differential tests (needs Ripser / Perseus 5 / p2ref; skips what is missing)
 make test-chain      # chain complexes over Z, simplicial sets, magnitude homology, Laurent coefficients
 make test-pcgroup    # finite groups: integral homology and mod-p cohomology rings (pc groups and the Sylow route)
-make test-cech       # Čech / alpha in R^3 against a brute-force Čech complex, degenerate inputs included
+make test-cech       # Čech / alpha in R^3 and R^d against a brute-force Čech complex, degenerate inputs included
 make examples        # runs every example in examples/ (the Python ones need the module)
 cd python && pip install --no-build-isolation .   # Python module `perseus` (needs pybind11, numpy)
 ```
@@ -37,7 +37,7 @@ cd python && pip install --no-build-isolation .   # Python module `perseus` (nee
 ```
 perseus points cloud.txt --maxdim 2                  # Rips over Q + bad-prime certificate (stdout: Ripser style)
 perseus points cloud.txt --maxdim 2 --coeff 2        # just F_2
-perseus points cloud3d.txt --filtration cech         # Čech (= alpha) persistence of a point cloud in R^3, H<=2
+perseus points cloud.txt --filtration cech           # Čech (= alpha) persistence of a point cloud in R^d, H<=2
 perseus bin32 dist.bin --maxdim 3 --threshold 1.8 out   # writes out_k.txt, out_betti.txt, out_cert.json
 perseus simplices complex.txt --fp 2,3               # also print the F_2 and F_3 barcodes
 perseus npy image.npy --periodic 0                  # cubical complex of an image, periodic in axis 0
@@ -85,7 +85,7 @@ The big cyclic group is 2^2 · 5^2 · 479 · 22303 · 1157339 · p with p a 117-
 
 | format | contents |
 |---|---|
-| `points` | one point per line, whitespace or comma separated (Euclidean Rips; with `--filtration cech` or `alpha`, Čech persistence of points in R³, values by `--scale radius` (default), `squared` (GUDHI's alpha values) or `diameter`) |
+| `points` | one point per line, whitespace or comma separated (Euclidean Rips; with `--filtration cech` or `alpha`, Čech persistence of points in R^d, values by `--scale radius` (default), `squared` (GUDHI's alpha values) or `diameter`) |
 | `distance` | full distance matrix |
 | `lower-distance` | strictly lower triangle of a distance matrix, row by row (Ripser's format); `inf` = no edge |
 | `bin32`, `bin64` | binary lower triangle, float32 / float64 (Ripser's `binary` format) |
@@ -137,7 +137,7 @@ perseus.flag([(0, 1, 0.5), (1, 2, 0.7)], vertex_births=[0, 0, 0.2])   # clique f
 perseus.cells([(0, 0.0, []), (1, 1.0, []), (2, 2.0, [(1, 12)])])   # Moore space M(Z/12, 1): bad primes [2, 3]
 perseus.rips(points=X, coeff=3)                 # plain F_3
 perseus.rips(points=X, mode="proved")           # exact arithmetic throughout (also "fast", seed=..., target=...)
-perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^3 (perseus.alpha is the same function)
+perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^d (perseus.alpha is the same function)
 ```
 
 Chain complexes over Z, simplicial sets, nerves, magnitude homology and Laurent coefficients:
@@ -189,7 +189,7 @@ H0 uses union-find whenever every 1-cell has boundary ±(v − w).
 
 ## Čech and alpha persistence of point clouds
 
-`perseus points cloud.txt --filtration cech` (or `alpha`; Python `perseus.cech`, `perseus.alpha`) computes the Čech persistence of a finite set of points in R³, through H2. A simplex enters at the radius of its smallest enclosing ball. In R³ the alpha (Delaunay) filtration has the same barcode (Bauer–Edelsbrunner), so the two names run the same code. Values are radii by default; `--scale squared` gives squared radii, GUDHI's convention for alpha complexes, and `--scale diameter` gives diameters.
+`perseus points cloud.txt --filtration cech` (or `alpha`; Python `perseus.cech`, `perseus.alpha`) computes the Čech persistence of a finite set of points in R^d, through H2 by default (`--maxdim` up to 3). A simplex enters at the radius of its smallest enclosing ball. The alpha (Delaunay) filtration has the same barcode (Bauer–Edelsbrunner), so the two names run the same code. Values are radii by default; `--scale squared` gives squared radii, GUDHI's convention for alpha complexes, and `--scale diameter` gives diameters.
 
 Perseus builds the Delaunay triangulation itself, exactly. It then keeps only the critical cells of the Čech radius function, which are the Delaunay simplices whose enclosing ball has nothing inside (Bjerkevik–Giunti–Schenfisch–Scolamiero call them uncrowded), and writes down the Morse complex over Z of the gradient on the rest. That complex is filtered chain-homotopy equivalent to the Čech filtration and much smaller than the Delaunay complex: for 100,000 uniform random points the triangulation has 672,046 tetrahedra, while the Morse complex has 388,173 edges, 460,474 triangles and 172,300 tetrahedra, exactly one cell per finite bar endpoint. It goes to the explicit engine, so everything in this README applies to it: the Q barcode with its certificate of bad primes, `--coeff p`, `--integral`, `--image`, `--torsion`. The full Delaunay complex, which GUDHI builds and reduces, is never built.
 
@@ -199,7 +199,15 @@ Perseus builds the Delaunay triangulation itself, exactly. It then keeps only th
 
 The field matters here more than one might guess. For 100,000 uniform random points in the unit cube, the Čech barcode over Q differs from the one over F_2 (and GUDHI) in three H1 bars, and Perseus reports 2 as a bad prime with exactly those bars; an independent reduction over F_3 agrees with Q.
 
-The implementation is in `include/perseus/cech3.hpp`; `docs/TECHNIQUES.md` §1.16–1.21 and §4.9 describe it and credit the methods it uses. Timings against GUDHI are under [Benchmarks](#čech-and-alpha-measured-11-dec-2026-2-core-xeon). Only R³ for now; see the roadmap.
+The R³ implementation is in `include/perseus/cech3.hpp`; `docs/TECHNIQUES.md` §1.16–1.21 and §4.9 describe it and credit the methods it uses. Timings against GUDHI are under [Benchmarks](#čech-and-alpha-measured-11-dec-2026-2-core-xeon).
+
+**Other dimensions.** Outside R³ the same Morse-theoretic reduction runs through one of three engines, chosen by `--engine auto` (or named: `delaunay`, `lazy`, `explicit`):
+
+* *delaunay* (d ≤ 5, and d = 6 for maxdim ≥ 2): Perseus's own exact Delaunay triangulation in R^d, whose faces with empty balls are the critical cells. Near-flat inputs and triangulations of more than 8 million cells skip it.
+* *lazy* (higher dimensions): persistent cohomology of the full Čech filtration with coboundaries generated on demand, in the style of Ripser and Cecher, but reduced by the gradient of the radius function, so only critical cells are ever columns or pivots. It runs over any coefficients, so the Q barcode with its proved certificate, `--coeff p` and fast mode work as everywhere else.
+* *explicit*: the Morse complex below a certified threshold, used when the lazy engine meets a long bar (a column exceeding its budget) and for `--integral`, `--image` and `--torsion`. The threshold is either past the enclosing radius, or past the last critical cell of degree ≤ maxdim with all homology there vanishing over Z, after which nothing can change.
+
+All three are exact (filtered predicates with exact fallbacks, one symbolic perturbation for every tie) and give the same barcode. Code: `include/perseus/cechd.hpp`, `deld.hpp`, `cech_any.hpp`; methods and credits: `docs/TECHNIQUES.md` §1.22–1.25 and §4.10; timings against GUDHI and Cecher are under [Benchmarks](#čech-and-alpha-in-rd-measured-22-dec-2026-2-core-xeon).
 
 ## Chain complexes over Z and beyond
 
@@ -384,6 +392,48 @@ These two tables are the single source of truth for cubical timings. Both were m
 Every Q barcode is proved. Through H1 Perseus is 4–8× faster than GUDHI Python on the uniform, clustered, sphere and torus inputs, and uses an eighth to a quarter of the memory. Through H2 it is 2.4–3.3× faster. GUDHI has to build and store every Delaunay simplex even when only H0 and H1 are wanted; Perseus builds the Morse complex only up to the dimension asked for. GUDHI's C++ 3D path, timed with its float filtration, is slower than its Python path here except on the FCC lattice, where GUDHI Python's `safe` mode spends its time on the many cospherical points. At 1,000,000 points both GUDHI runs run out of memory; Perseus needs 1.6 GB through H1 and 2.4 GB through H2.
 
 The last column is the bad-prime certificate over Q. For uniform random points in the cube, 2 is a bad prime at every size measured: the Q and F_2 barcodes differ in 3, 4 and 16 H1 bars at 100,000, 300,000 and 1,000,000 points. GUDHI computes over one prime field per run, F_2 here, and has no way to tell when the field matters. On the 100,000-point cloud the three Q bars were confirmed by an independent reduction of the Morse complex over F_3. The other inputs have no bad primes.
+
+### Čech and alpha in R^d (measured 22 Dec 2026, 2-core Xeon)
+
+Same machine; every run in its own process with one thread and a 6.5 GB address-space cap (Cecher: 6 GB). Perseus is timed as a command (`perseus points … --filtration cech --threads 1`), process start and reading the text file included; GUDHI in-process around `AlphaComplex(...).create_simplex_tree()` and `compute_persistence(homology_coeff_field=2)`, pruned above maxdim + 1; Cecher (commit f14a119, built with `-march=native`) as a command; its times come from a run earlier the same day on the same inputs. Single runs. Scripts: `bench/cech_rd/vs_gudhi_rd.py`, `bench/cech_rd/vs_cecher.py`.
+
+**Against GUDHI** (d = 4–6; GUDHI's alpha complex needs the full Delaunay triangulation, so it stops being usable above that). Values are squared radii. "Correct" compares each F_2 barcode with GUDHI's exact mode, bar for bar.
+
+| input | degrees | Perseus, Q proved | Perseus, F_2 | Perseus engine | GUDHI fast | GUDHI safe (default) | GUDHI exact | correct |
+|---|---|---|---|---|---|---|---|---|
+| uniform in the cube, 2000 points, R⁴ | H≤2 | 0.72 s | 0.71 s | delaunay | 1.54 s / 0.09 GB | 1.57 s / 0.15 GB | 13.22 s / 0.20 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 1000 points, R⁵ | H≤2 | 1.76 s | 1.47 s | delaunay | 4.50 s / 0.19 GB | 5.77 s / 0.39 GB | 54.39 s / 0.53 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 500 points, R⁵ | H≤3 | 1.19 s | 0.92 s | delaunay | 2.51 s / 0.11 GB | 2.20 s / 0.19 GB | 24.04 s / 0.25 GB | Perseus: yes; GUDHI: yes |
+| noisy sphere S⁴, 800 points, R⁵ | H≤3 | 1.51 s | 1.48 s | delaunay | 2.67 s / 0.12 GB | 3.65 s / 0.22 GB | 25.92 s / 0.26 GB | Perseus: yes; GUDHI: yes |
+| integer lattice 4^5, 1024 points, R⁵ | H≤2 | 1.38 s | 1.56 s | delaunay | 1.60 s / 0.09 GB **(wrong)** | 2.79 s / 0.17 GB **(wrong)** | 6.56 s / 0.20 GB | Perseus: yes; GUDHI fast, safe: **no** |
+| integer lattice 3^6, 729 points, R⁶ | H≤2 | 4.68 s | 5.51 s | delaunay | 5.05 s / 0.16 GB **(wrong)** | 11.20 s / 0.36 GB **(wrong)** | 23.66 s / 0.42 GB | Perseus: yes; GUDHI fast, safe: **no** |
+| noisy 2-torus, 600 points, R⁶ | H≤2 | 5.39 s | 4.60 s | delaunay | 12.79 s / 0.45 GB | 17.73 s / 0.91 GB | 117.37 s / 1.02 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 1000 points, R⁶ | H≤2 | 11.65 s | 12.00 s | delaunay | 46.82 s / 1.12 GB | 53.97 s / 2.45 GB | 611.04 s / 3.25 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 1000 points, R⁶ | H≤1 | 0.32 s | 0.28 s | lazy | 42.04 s / 1.12 GB | 50.56 s / 2.45 GB | 913.26 s / 3.23 GB | Perseus: yes; GUDHI: yes |
+
+On random and manifold data Perseus is 1.8–4× faster than GUDHI's fastest mode through H2 and H3, and 130× faster through H1 in R⁶, where GUDHI still builds the whole Delaunay complex. Against GUDHI's exact mode the margins are 4–50×, and 2900× through H1. On the two integer lattices GUDHI's `fast` and `safe` modes return wrong H2 barcodes (thousands of spurious bars, against its own exact mode); only `exact` is correct there. Perseus is exact on every input, with every Q barcode proved.
+
+**Against Cecher** (the fastest Čech software we know of in high dimension; F_2 only). Radii; Cecher reads at most about nine digits, so both read the same points rounded to six decimals. Every F_2 barcode agrees with Cecher's, except that on 300 uniform points in R⁸ Cecher reports 5 H2 bars that are not in the Čech filtration: an independent brute-force Čech complex (floating-point smallest enclosing balls) agrees with Perseus there.
+
+| input | degrees | Perseus, Q proved | Perseus, F_2 | Perseus engine | Cecher (F_2) |
+|---|---|---|---|---|---|
+| noisy sphere, 1000 points, R⁴ | H≤1 | 0.14 s | 0.13 s | delaunay | 4.55 s |
+| noisy sphere, 1000 points, R⁶ | H≤1 | 0.54 s | 0.46 s | lazy | 16.03 s |
+| uniform in the cube, 1000 points, R⁶ | H≤1 | 0.38 s | 0.39 s | lazy | 9.27 s |
+| uniform in the cube, 1000 points, R⁸ | H≤1 | 0.73 s | 0.80 s | lazy | 14.56 s |
+| uniform in the cube, 1000 points, R¹⁰ | H≤1 | 1.95 s | 1.86 s | lazy | 26.06 s |
+| noisy sphere, 1000 points, R¹⁰ | H≤1 | 4.17 s | 4.97 s | lazy | 206.54 s |
+| noisy 2-torus, 1000 points, R¹⁰ | H≤1 | 7.25 s | 6.10 s | lazy → explicit | allocation failure (6 GB) |
+| uniform in the cube, 300 points, R⁶⁰ | H≤1 | 2.54 s | 2.44 s | lazy | 3.85 s |
+| uniform in the cube, 2000 points, R¹⁰ | H≤1 | 4.80 s | 5.39 s | lazy | 158.38 s |
+| uniform in the cube, 300 points, R⁶ | H≤2 | 1.80 s | 1.86 s | delaunay | 43.72 s |
+| noisy sphere, 500 points, R⁵ | H≤2 | 0.38 s | 0.34 s | delaunay | 154.71 s |
+| noisy 2-torus, 400 points, R⁶ | H≤2 | 3.58 s | 3.48 s | delaunay | 80.80 s |
+| uniform in the cube, 300 points, R⁸ | H≤2 | 3.17 s | 3.55 s | lazy | 103.43 s (5 spurious H2 bars) |
+| uniform in the cube, 200 points, R⁵ | H≤3 | 0.30 s | 0.24 s | delaunay | 352.49 s |
+| noisy sphere, 600 points, R¹⁰ | H≤2 | 90.96 s | 87.51 s | lazy | over 900 s (stopped) |
+
+The torus row is the long-bar case: the lazy engine passes its budget and the explicit route at the certified threshold finishes (Cecher stops with an allocation failure under 6 GB). On 500 points on a 2-sphere in R¹⁰ through H2, Cecher runs out of 6 GB after 6 minutes; Perseus takes about 2.5 minutes, the lazy engine handing over to the explicit route.
 
 ### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
 
@@ -599,7 +649,7 @@ The current tree passes all of them.
 
 ## Limitations and roadmap
 
-* Čech and alpha persistence are for points in R³ only (H0–H2). On large clouds building the Morse complex takes most of the time, not the reduction.
+* Čech and alpha persistence: H0–H3 (H0–H2 in R³). On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius, where the enumeration of critical cells is expensive (500 points on a 2-sphere in R^10 through H2: about 2.5 minutes).
 * Dense Rips inputs (distance matrices) are still n × n; point clouds and graphs go through the sparse route when it pays.
 * Classifying many candidate primes dominates on torsion-heavy inputs. On explicit complexes the small candidates are settled in batches by Howell sweeps when that is cheaper (2.2–6× faster on the benchmarks above). Candidates of at least 2^63 are still one run each, and implicit Rips and cubical inputs still rerun every candidate.
 * Laurent coefficients cover Q(t), Q[t, t^-1], its residue fields and F_p(t), F_p[t, t^-1], not Z[t, t^-1] itself; images over Q[t, t^-1] are not computed yet. Finite twisted coefficients (Z[t]/(t^n − 1), for Milnor fibres) are planned.

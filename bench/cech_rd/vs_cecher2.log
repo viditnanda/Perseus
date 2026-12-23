@@ -1,0 +1,14 @@
+sphere|1000|4|H1 {'cecher': '4.55', 'lazy': '0.16', 'delaunay': '0.09'}
+sphere|1000|6|H1 {'cecher': '16.03', 'lazy': '0.33', 'delaunay': '6.45'}
+uniform|1000|6|H1 {'cecher': '9.27', 'lazy': '0.31', 'delaunay': '9.73'}
+uniform|1000|8|H1 {'cecher': '14.56', 'lazy': '0.60'}
+uniform|1000|10|H1 {'cecher': '26.06', 'lazy': '1.40 (DIFFERS H0:1000/1000 miss 0,0;H1:50675/50675 miss 1,1)'}
+sphere|1000|10|H1 {'cecher': '206.54', 'lazy': '3.69'}
+torus|1000|10|H1 {'cecher': 'failed rc=-6', 'lazy': '70.67'}
+uniform|300|60|H1 {'cecher': '3.85', 'lazy': '1.86'}
+uniform|2000|10|H1 {'cecher': '158.38', 'lazy': '5.80 (DIFFERS H0:2000/2000 miss 0,0;H1:125190/125190 miss 1,2)'}
+uniform|300|6|H2 {'cecher': '43.72', 'lazy': '1.29', 'delaunay': '1.76'}
+sphere|500|5|H2 {'cecher': '154.71', 'lazy': '4.28', 'delaunay': '0.46'}
+torus|400|6|H2 {'cecher': '80.80', 'lazy': '8.14', 'delaunay': '3.26'}
+uniform|300|8|H2 {'cecher': '103.43', 'lazy': '3.33 (DIFFERS H0:300/300 miss 0,0;H1:5878/5878 miss 0,0;H2:25704/25709 miss 0,5)'}
+uniform|200|5|H3 {'cecher': '352.49', 'lazy': '6.96', 'delaunay': '0.31'}

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Čech and alpha persistence in R^d (new)
+
+* **`--filtration cech` / `alpha` in any dimension**, H0–H3 (`--maxdim`, default 2), and `perseus.cech` /
+  `perseus.alpha` for (n, d) arrays. R³ keeps its own engine. Elsewhere `--engine auto` chooses between
+  three exact engines that compute the same barcode (`include/perseus/cech_any.hpp`):
+  * `delaunay` (d ≤ 5, and d = 6 for H2 and above): Perseus's own exact Delaunay triangulation in R^d
+    (`deld.hpp`), whose faces with empty balls are the critical cells; their Morse complex over Z goes to the
+    explicit engine. Skipped for near-flat inputs and triangulations beyond 8 million cells.
+  * `lazy` (higher dimensions): lazy persistent cohomology of the full Čech filtration (Ripser, Cecher),
+    reduced by the gradient of the radius function, over any coefficient ring. It is a certification backend
+    like the others, so the Q barcode with its proved certificate, `--coeff p` and fast mode all apply.
+  * `explicit`: the Morse complex below a certified threshold, used when the lazy engine meets a long bar
+    (its column passes a budget) and for `--integral`, `--image` and `--torsion`.
+  Code: `include/perseus/cechd.hpp`, `deld.hpp`, `cech_any.hpp`; methods and credits: `docs/TECHNIQUES.md`
+  §1.22–1.25 and §4.10.
+* Tested against a brute-force Čech complex over F₂, F₃ and Q (bad primes included) on generic, small-integer,
+  planar, spherical, hypercube and collinear inputs in dimensions 2–7 and 17–20, every engine; an embedded RP²
+  (2 is a bad prime) and a 2-torus that exhausts the lazy engine's budget (`make test-cech`, also in CI).
+* Benchmarks against GUDHI's alpha complex (d = 4–6) and Cecher (d = 4–60): `bench/cech_rd/`, README.
+
 ### Čech and alpha persistence in R³ (new)
 
 * **`--filtration cech` / `alpha`** on `points` input, and `perseus.cech` / `perseus.alpha` in Python: Čech
