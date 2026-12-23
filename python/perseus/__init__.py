@@ -7,7 +7,7 @@
     r["certificate"]["bad_primes"]                  # {p: {"only_over_Fp": ..., "only_over_Q": ..., ...}}
     perseus.rips(points, maxdim=2, coeff=2)         # just the F_2 barcode
     perseus.rips(points, maxdim=2, mode="fast")     # random primes: faster on torsion-heavy inputs, NOT a proof
-    perseus.cech(points3d)                          # Cech = alpha persistence in R^3 (H0-H2), certified over Q
+    perseus.cech(points)                            # Cech = alpha persistence in R^d (H0-H2 by default), certified over Q
     perseus.cubical(image), perseus.flag([(0, 1, 0.5), ...]), perseus.simplices([((0, 1, 2), 3.0), ...]), perseus.cells([...])
 
 Integral and simplicial-set inputs (see docs/TECHNIQUES.md):
@@ -129,4 +129,4 @@ def read_pcseries(path):
     maps = [[int(nxt()) for _ in range(len(groups[i]["mult"]))] for i in range(len(groups) - 1)]
     return {"groups": groups, "maps": maps}
 
-alpha = cech   # in R^3 the alpha and Cech filtrations have the same barcode
+alpha = cech   # the alpha and Cech filtrations have the same barcode

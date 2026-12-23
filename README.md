@@ -393,6 +393,48 @@ Every Q barcode is proved. Through H1 Perseus is 4–8× faster than GUDHI Pytho
 
 The last column is the bad-prime certificate over Q. For uniform random points in the cube, 2 is a bad prime at every size measured: the Q and F_2 barcodes differ in 3, 4 and 16 H1 bars at 100,000, 300,000 and 1,000,000 points. GUDHI computes over one prime field per run, F_2 here, and has no way to tell when the field matters. On the 100,000-point cloud the three Q bars were confirmed by an independent reduction of the Morse complex over F_3. The other inputs have no bad primes.
 
+### Čech and alpha in R^d (measured 22 Dec 2026, 2-core Xeon)
+
+Same machine; every run in its own process with one thread and a 6.5 GB address-space cap (Cecher: 6 GB). Perseus is timed as a command (`perseus points … --filtration cech --threads 1`), process start and reading the text file included; GUDHI in-process around `AlphaComplex(...).create_simplex_tree()` and `compute_persistence(homology_coeff_field=2)`, pruned above maxdim + 1; Cecher (commit f14a119, built with `-march=native`) as a command; its times come from a run earlier the same day on the same inputs. Single runs. Scripts: `bench/cech_rd/vs_gudhi_rd.py`, `bench/cech_rd/vs_cecher.py`.
+
+**Against GUDHI** (d = 4–6; GUDHI's alpha complex needs the full Delaunay triangulation, so it stops being usable above that). Values are squared radii. "Correct" compares each F_2 barcode with GUDHI's exact mode, bar for bar.
+
+| input | degrees | Perseus, Q proved | Perseus, F_2 | Perseus engine | GUDHI fast | GUDHI safe (default) | GUDHI exact | correct |
+|---|---|---|---|---|---|---|---|---|
+| uniform in the cube, 2000 points, R⁴ | H≤2 | 0.72 s | 0.71 s | delaunay | 1.54 s / 0.09 GB | 1.57 s / 0.15 GB | 13.22 s / 0.20 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 1000 points, R⁵ | H≤2 | 1.76 s | 1.47 s | delaunay | 4.50 s / 0.19 GB | 5.77 s / 0.39 GB | 54.39 s / 0.53 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 500 points, R⁵ | H≤3 | 1.19 s | 0.92 s | delaunay | 2.51 s / 0.11 GB | 2.20 s / 0.19 GB | 24.04 s / 0.25 GB | Perseus: yes; GUDHI: yes |
+| noisy sphere S⁴, 800 points, R⁵ | H≤3 | 1.51 s | 1.48 s | delaunay | 2.67 s / 0.12 GB | 3.65 s / 0.22 GB | 25.92 s / 0.26 GB | Perseus: yes; GUDHI: yes |
+| integer lattice 4^5, 1024 points, R⁵ | H≤2 | 1.38 s | 1.56 s | delaunay | 1.60 s / 0.09 GB **(wrong)** | 2.79 s / 0.17 GB **(wrong)** | 6.56 s / 0.20 GB | Perseus: yes; GUDHI fast, safe: **no** |
+| integer lattice 3^6, 729 points, R⁶ | H≤2 | 4.68 s | 5.51 s | delaunay | 5.05 s / 0.16 GB **(wrong)** | 11.20 s / 0.36 GB **(wrong)** | 23.66 s / 0.42 GB | Perseus: yes; GUDHI fast, safe: **no** |
+| noisy 2-torus, 600 points, R⁶ | H≤2 | 5.39 s | 4.60 s | delaunay | 12.79 s / 0.45 GB | 17.73 s / 0.91 GB | 117.37 s / 1.02 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 1000 points, R⁶ | H≤2 | 11.65 s | 12.00 s | delaunay | 46.82 s / 1.12 GB | 53.97 s / 2.45 GB | 611.04 s / 3.25 GB | Perseus: yes; GUDHI: yes |
+| uniform in the cube, 1000 points, R⁶ | H≤1 | 0.32 s | 0.28 s | lazy | 42.04 s / 1.12 GB | 50.56 s / 2.45 GB | 913.26 s / 3.23 GB | Perseus: yes; GUDHI: yes |
+
+Perseus is faster than GUDHI's fastest mode on every input: 1.8–3.9× on random and manifold data through H2 and H3, and 130× through H1 in R⁶, where GUDHI still builds the whole Delaunay complex. Against GUDHI's exact mode the margins are 5–80×, and 2900× through H1. On the two integer lattices GUDHI's `fast` and `safe` modes return wrong H2 barcodes (thousands of spurious bars, against its own exact mode); only `exact` is correct there. Perseus is exact on every input, with every Q barcode proved.
+
+**Against Cecher** (the fastest Čech software we know of in high dimension; F_2 only). Radii; Cecher reads at most about nine digits, so both read the same points rounded to six decimals. Every F_2 barcode agrees with Cecher's, except that on 300 uniform points in R⁸ Cecher reports 5 H2 bars that are not in the Čech filtration: an independent brute-force Čech complex (floating-point smallest enclosing balls) agrees with Perseus there.
+
+| input | degrees | Perseus, Q proved | Perseus, F_2 | Perseus engine | Cecher (F_2) |
+|---|---|---|---|---|---|
+| noisy sphere, 1000 points, R⁴ | H≤1 | 0.14 s | 0.13 s | delaunay | 4.55 s |
+| noisy sphere, 1000 points, R⁶ | H≤1 | 0.54 s | 0.46 s | lazy | 16.03 s |
+| uniform in the cube, 1000 points, R⁶ | H≤1 | 0.38 s | 0.39 s | lazy | 9.27 s |
+| uniform in the cube, 1000 points, R⁸ | H≤1 | 0.73 s | 0.80 s | lazy | 14.56 s |
+| uniform in the cube, 1000 points, R¹⁰ | H≤1 | 1.95 s | 1.86 s | lazy | 26.06 s |
+| noisy sphere, 1000 points, R¹⁰ | H≤1 | 4.17 s | 4.97 s | lazy | 206.54 s |
+| noisy 2-torus, 1000 points, R¹⁰ | H≤1 | 7.25 s | 6.10 s | lazy → explicit | allocation failure (6 GB) |
+| uniform in the cube, 300 points, R⁶⁰ | H≤1 | 2.54 s | 2.44 s | lazy | 3.85 s |
+| uniform in the cube, 2000 points, R¹⁰ | H≤1 | 4.80 s | 5.39 s | lazy | 158.38 s |
+| uniform in the cube, 300 points, R⁶ | H≤2 | 1.80 s | 1.86 s | delaunay | 43.72 s |
+| noisy sphere, 500 points, R⁵ | H≤2 | 0.38 s | 0.34 s | delaunay | 154.71 s |
+| noisy 2-torus, 400 points, R⁶ | H≤2 | 3.58 s | 3.48 s | delaunay | 80.80 s |
+| uniform in the cube, 300 points, R⁸ | H≤2 | 3.17 s | 3.55 s | lazy | 103.43 s (5 spurious H2 bars) |
+| uniform in the cube, 200 points, R⁵ | H≤3 | 0.30 s | 0.24 s | delaunay | 352.49 s |
+| noisy sphere, 600 points, R¹⁰ | H≤2 | 90.96 s | 87.51 s | lazy | over 900 s (stopped) |
+
+The torus row is the long-bar case: the lazy engine passes its budget and the explicit route at the certified threshold finishes (Cecher stops with an allocation failure under 6 GB). On 500 points on a 2-sphere in R¹⁰ through H2, Cecher runs out of 6 GB after 6 minutes; Perseus takes about 2.5 minutes, the lazy engine handing over to the explicit route.
+
 ### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
 
 `bench/rips_race.py`, on Ripser's benchmark inputs (the README of the script lists them). The Perseus and Ripser times are for the command line, including process start and reading the file; RedZeD (redzed-tda 0.1.1, which has no command line) is timed in-process around the call, with the matrix already in memory, and its memory is the peak RSS of the Python process. Best of three runs below 10 s. Every barcode agrees with Perseus's F_2 barcode.
