@@ -166,6 +166,8 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 
 8. **Release 6.1** when Vidit decides: PyPI, a new Zenodo version, the web page.
 
+9. **Long bars in high-dimensional Čech (deferred, 23 Dec 2026).** Bars that die near the enclosing radius are slow in d ≥ 7 (both engines do work proportional to the Čech complex at the death radius, not to the Morse complex). The diagnosis and the plan (two regimes joined by Alexander duality; critical cells above t₀ from the empty-ball family E_{t₀}) are in `docs/CECH_LONG_BARS.md`, with the first experiment to run before writing engine code.
+
 ## Tried and measured, not adopted (do not repeat without a new idea)
 
 * **Planar engine (PR #2):**
