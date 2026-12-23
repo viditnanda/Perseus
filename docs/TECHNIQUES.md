@@ -317,7 +317,7 @@ The Anick resolution depends on the pcgs. A pcgs with k steps gives C(n + k − 
 
 ## 6. Not used yet, but planned
 
-* Čech persistence in high dimension through H2 and H3: the lazy route enumerates every critical k-cell below the certified threshold before reducing; most are cleared, and a smaller certified threshold for degree ≥ 2 would avoid them (4.10).
+* Čech persistence in high dimension: bars that die near the enclosing radius are slow, because both the lazy and the explicit route do work proportional to the Čech complex at the death radius rather than to the Morse complex (4.10). Diagnosis and plan: `docs/CECH_LONG_BARS.md`.
 * A faster Morse complex for Čech/alpha: on large inputs its construction, not the reduction, dominates (4.9).
 * Classifying candidate primes still more cheaply: the batched sweeps of 4.8 cover small candidates on explicit complexes; candidates of at least 2^63 are still one run each modulo N, and Rips and cubical inputs still rerun every candidate. `docs/ROADMAP.md`, step 4.
 * Discrete Morse pre-reduction (1.11) for simplicial and Rips inputs; finite twisted coefficients Z[t]/(t^n − 1) for Milnor fibres.
