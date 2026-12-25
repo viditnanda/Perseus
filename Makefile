@@ -51,13 +51,17 @@ test-rips-components: tests/t_rips_components.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -pthread $(INC) $< -o t_rips_components
 	./t_rips_components
 
+# representative cycles against an independent definition-level checker (the Python module must be importable)
+test-cycles: perseus
+	PERSEUS=$(CURDIR)/perseus python3 tests/test_cycles.py
+
 # finite solvable groups: Anick resolution, integral homology, mod-p cohomology rings (closed forms, Kunneth,
 # universal coefficients, HAP and Green-King ground truth)
 test-pcgroup: tests/t_pcgroup.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -Wall $(INC) tests/t_pcgroup.cpp -o t_pcgroup
 	./t_pcgroup
 
-.PHONY: examples
+.PHONY: examples test-cycles
 # every example in examples/ (command line and Python; the Python module must be importable)
 examples: perseus
 	PERSEUS=$(CURDIR)/perseus sh examples/run_all.sh

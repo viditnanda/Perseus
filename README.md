@@ -120,6 +120,8 @@ The big cyclic group is 2^2 · 5^2 · 479 · 22303 · 1157339 · p with p a 117-
 
 For `cells`, `sset` and `simplices`, `--integral` adds `integral_homology` (free rank and torsion of H_k of the whole complex, by degree) and, in Q mode, `bad_prime_barcodes` (the full F_p barcode of each bad prime below 2^64); `--image s,t` adds `integral_image`, the image of H_k(K_s; Z) → H_k(K_t; Z); `--torsion` adds `torsion`: per degree, the steps `{"value", "invariant_factors", "primary": {p: exponents}}` where tors H_q(K_t; Z) changes, `groups` (composites standing for all their prime factors) and `proof`. The text forms go to stderr.
 
+`--cycles` adds a representative cycle for every bar, for Rips, `flag`, `simplices`, `cells` and `sset` inputs; `--cycle-min-length l` keeps the bars of length at least l. They go to `prefix_cycles.json`, to the `cycles` field of `--print json`, or to stdout as text: per degree, `{"birth", "death", "cells", "coefficients"}`, a cell being its list of vertices, or its index for `cells` and `sset`. The boundary of a simplex is the alternating sum over its vertices in the order written. Over Q the coefficients are coprime integers, and the same cycles are valid mod every prime that is not in `candidates`; use `--coeff p` for the others. The cycles are not shortened.
+
 `--print ripser|perseus|json|none` controls stdout.
 
 ## Python
@@ -137,6 +139,7 @@ perseus.flag([(0, 1, 0.5), (1, 2, 0.7)], vertex_births=[0, 0, 0.2])   # clique f
 perseus.cells([(0, 0.0, []), (1, 1.0, []), (2, 2.0, [(1, 12)])])   # Moore space M(Z/12, 1): bad primes [2, 3]
 perseus.rips(points=X, coeff=3)                 # plain F_3
 perseus.rips(points=X, mode="proved")           # exact arithmetic throughout (also "fast", seed=..., target=...)
+perseus.rips(X, cycles=True)["cycles"][1]        # a cycle per H1 bar: birth, death, cells (m, 2), coefficients
 perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^d (perseus.alpha is the same function)
 ```
 
@@ -155,7 +158,7 @@ perseus.magnitude(edges, lmax=6)                       # r["table"][(k, l)] = {"
 perseus.laurent([(0, 0, []), (1, 0, [(0, "t - 1")])])  # barcode over Q(t), bad irreducibles, homology over Q[t^±1]
 ```
 
-Every function takes `coeff`, `mode`, `seed`, `target`, `classify`, `threads` and `fp`, as on the command line; `simplices`, `cells` and `simplicial_set` also take `torsion` and `classify_by` (`auto`, `sweep`, `rerun`); `rips` and `flag` also take `engine` (`auto`, `implicit`, `sparse`) and `collapse`, and `cubical` takes `engine` (`auto`, `planar`, `morse`, `classic`, `explicit`). For the planar engine (the 2D default) the array is read in place, without a copy. A key of `certificate["bad_primes"]` whose entry has `every_prime_factor_of` set is a number all of whose prime factors are bad; `probable_prime` marks a prime above 2^64 known only by Miller–Rabin. `tests/test_python.py` checks the module against the command line.
+Every function takes `coeff`, `mode`, `seed`, `target`, `classify`, `threads` and `fp`, as on the command line; `rips`, `flag`, `simplices`, `cells` and `simplicial_set` take `cycles` and `cycle_min_length`; `simplices`, `cells` and `simplicial_set` also take `torsion` and `classify_by` (`auto`, `sweep`, `rerun`); `rips` and `flag` also take `engine` (`auto`, `implicit`, `sparse`) and `collapse`, and `cubical` takes `engine` (`auto`, `planar`, `morse`, `classic`, `explicit`). For the planar engine (the 2D default) the array is read in place, without a copy. A key of `certificate["bad_primes"]` whose entry has `every_prime_factor_of` set is a number all of whose prime factors are bad; `probable_prime` marks a prime above 2^64 known only by Miller–Rabin. `tests/test_python.py` checks the module against the command line.
 
 ## Engines
 
@@ -484,6 +487,20 @@ Random metrics have many bad primes. For 450 uniformly random distances (H≤1):
 * the complete certificate covers 179 non-unit pivots and 225 candidate primes, of which 161 are bad, the largest ≈ 2.6·10¹³;
 * the certificate takes 288 s on 2 cores. Classification is embarrassingly parallel, so `--threads` makes it scale with the core count.
 
+### Representative cycles (measured 25 Dec 2026, 2-core Xeon)
+
+`bench/cycles.py`, best of three, over Q. "Barcode" is the whole run without `--cycles`, "with cycles" the whole run with it. The stage has two parts: one more run over a small field, for the pairing, and the cycles of all bars.
+
+| case | barcode | with cycles | pairing run | all cycles |
+|---|---|---|---|---|
+| torus, 1000 points, H≤1 | 0.11 s | 0.20 s | 0.084 s | 0.010 s |
+| torus, 2000 points, H≤1 | 1.36 s | 2.67 s | 1.230 s | 0.045 s |
+| cube, 2000 points, H≤1 | 0.13 s | 0.17 s | 0.022 s | 0.014 s |
+| noisy sphere, 300 points, H≤2 | 0.12 s | 0.13 s | 0.008 s | 0.002 s |
+| torus, 500 points, H≤2 | 0.19 s | 0.24 s | 0.041 s | 0.010 s |
+
+The cycles themselves are cheap; on inputs where the barcode run dominates, `--cycles` costs up to about one more such run. Runs without `--cycles` are unchanged. Not compared: Ripserer.jl, OAT and HomCloud, which also give cycles.
+
 ### Magnitude homology (measured 18 Nov 2026, 2-core Xeon)
 
 **Torsion families** (`bench/mag_families.cpp`, results in `bench/mag_families.json`). The Kaneta–Yoshinaga graph of a regular CW complex M is the Hasse diagram of its face poset with a bottom 0̂ and a top 1̂ added. H̃_{k−2}(M) embeds in MH_{k,d}(0̂, 1̂), d = d(0̂, 1̂) = dim M + 2. Sazdanovic and Summers use these graphs, for projective spaces and lens spaces, to get torsion of every prime order. Cases: `rpN` is RP^N as the boundary of the (N+1)-cube modulo the antipodal map; `rp2_6` is the 6-vertex RP^2; `lensP_M` is L(P, 1), of dimension 2M − 1, as a join of M cycles C_2P modulo a diagonal rotation. Each row is the largest l reached with one thread and at most 3.5 GB of address space. The next even l ran out of memory in every (0̂, 1̂) row; each step of 2 multiplies the number of tuples by about 30 to 75. The all-pairs rows stop at the 900 s limit. Times are CPU seconds. Every group is computed over Z: the torsion below is exact, and so are the free ranks, which are omitted here.
@@ -642,6 +659,7 @@ Two things differ from the old programs:
 * **Chain complexes, simplicial sets, magnitude, Laurent:** `make test-chain`. `tests/t_chain.cpp`: Smith forms (with the bigint fallback), integral homology and images on RP^2 and two-stage filtrations, minimal spheres, torus, Klein bottle, RP^2 as simplicial sets, BZ/2, BZ/3, BS_3 (H_3 = Z/6), nerves with non-identity endomorphisms, suspensions, weighted poset nerves against order complexes, and on random complexes that the algebraic Morse reduction preserves barcodes over F_2, F_3, F_5 and Q, bad primes, integral homology and every image. `tests/t_magnitude.cpp`: the integral answer reduced by universal coefficients against field reductions of the unreduced complexes (trees, cycles, random graphs, directed and not), and the Z/2 of the Kaneta–Yoshinaga graph of RP^2. `tests/t_laurent.cpp`: Alexander polynomials of knots by Fox calculus, Z[t, t^-1]/(2, t + 1), the cylinder covering the torus, and on random complexes the Q(t) and F_p(t) barcodes against the rank function, the bad irreducibles against evaluation at t = t0 through the explicit engine, and the homology over Q[t, t^-1] and F_p[t, t^-1] against evaluation. `tests/t_howell.cpp`: the Howell sweeps against plain F_p reductions (pairs) and brute-force enumeration of spans modulo p^k (lengths), in one-word and BigInt arithmetic. The Python suite checks torsion trajectories against a Smith form at every t on random chain complexes, and that sweeps and reruns classify alike.
 * **Finite groups:** `make test-pcgroup`. `tests/t_pcgroup.cpp`: closed forms (cyclic groups of composite order, elementary abelian groups and their rings, generalised quaternion groups to order 64, dihedral groups against Handel's formula, S_3), the Künneth formula on direct products (mixed primes and mixed relative orders), universal coefficients between the integral and the mod-p engines for every group and every prime dividing its order, H_n(G; Z) against HAP for 12 groups of orders 8–32 (A_4, S_4 and SL(2,3) among them), mod-2 and mod-3 rings (dimensions and generator degrees) against the Green–King database through degree 10 for SmallGroup(64, 138), (128, 1000), (27, 3) and (27, 4), the F_p splitting (its cycles and cocycles are dual bases) and agreement of the two product modes, and rejection of tables that are not groups and sequences that are not pcgs; and the Sylow route: H_n(G; Z) against HAP for A_5, PSL(2,7), A_6, A_7 and M_11, mod-p rings against the Green–King database and the literature (M_11 and M_12 mod 2, A_5 mod 2 and 5, PSL(2,7) mod 7), universal coefficients between its integral and mod-p results for every prime, agreement with the direct engine on S_4, GL(2,3) and (C4 × C4) : S3, and rejection of inconsistent inputs; and maps and persistence: Ellis–King's lower central persistence matrix of D_64, 18 series (quotient series L, L_p, D, Z and subgroup series of groups of orders 16 to 81) against HAP's persistence matrices in degrees 1 to 3 (and all 341 such series of the groups of orders 16, 27, 32 and 81 in a one-off sweep), functoriality, naturality of cup products under the induced maps, and rejection of maps that are not homomorphisms.
 * **Čech / alpha:** `make test-cech` (`tests/t_cech3.cpp`) compares the Čech engine with a brute-force Čech complex (every simplex up to dimension 3 with its smallest enclosing ball) over F_2, F_3 and Q, bad primes included, on generic points, small integers, grids, cospherical, coplanar, collinear and repeated points and an FCC lattice piece. It also checks invariance under permuting and rescaling the points, the three value scales, and d∘d = 0 over Z. `bench/vs_gudhi_cech.py` compares with GUDHI's exact alpha complex on the benchmark inputs.
+* **Representative cycles:** `tests/test_cycles.py` (Python module and command line). An independent checker builds each complex by brute force and tests, at every filtration value, that the living cycles are a basis of homology and that each finite one bounds at its death: over Q, F_p, and mod every tested prime that is not a candidate. Inputs: random chain complexes over Z with ties, RP² and tori, Linial–Meshulam processes, int64 overflow, and Rips with every engine, collapse, ties and thresholds.
 * **Examples:** `make examples` (`examples/run_all.sh`) runs every example in `examples/`, command line and Python; CI runs it on every push.
 * **Fuzzing:** `tests/fuzz_cubical.py` drives the Python module against the explicit complex (F_2, F_3, and Q with bad primes, with absent cells) and against CubicalRipser (F_2). It uses value distributions built for ties: few integer levels, quantised smooth fields, step functions, ±0, extreme magnitudes, plus degenerate shapes.
 
@@ -650,6 +668,7 @@ The current tree passes all of them.
 ## Limitations and roadmap
 
 * Čech and alpha persistence: H0–H3 (H0–H2 in R³). On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius, where the enumeration of critical cells is expensive (500 points on a 2-sphere in R^10 through H2: about 2.5 minutes).
+* Representative cycles (`--cycles`) are not shortened, and there are none yet for cubical grids, Čech/alpha, or Laurent coefficients. They turn off the splitting of Rips inputs into components and the cancellation of unit pairs, and over Q they need the proved mode.
 * Dense Rips inputs (distance matrices) are still n × n; point clouds and graphs go through the sparse route when it pays.
 * Classifying many candidate primes dominates on torsion-heavy inputs. On explicit complexes the small candidates are settled in batches by Howell sweeps when that is cheaper (2.2–6× faster on the benchmarks above). Candidates of at least 2^63 are still one run each, and implicit Rips and cubical inputs still rerun every candidate.
 * Laurent coefficients cover Q(t), Q[t, t^-1], its residue fields and F_p(t), F_p[t, t^-1], not Z[t, t^-1] itself; images over Q[t, t^-1] are not computed yet. Finite twisted coefficients (Z[t]/(t^n − 1), for Milnor fibres) are planned.

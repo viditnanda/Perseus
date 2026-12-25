@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Representative cycles (new)
+
+* **`--cycles`** and `cycles=True` (`rips`, `flag`, `simplices`, `cells`, `simplicial_set`): a cycle for every bar, finite
+  or essential, over Q or F_p; `--cycle-min-length` / `cycle_min_length` to ask for long bars only. Over Q the cycles are
+  primitive integer cycles that also represent the F_p bars for every prime outside the certificate's candidates
+  (proof: `docs/CERTIFICATE.md` §8).
+* `include/perseus/cycles.hpp` works for any filtered based chain complex: it needs boundaries and the pairing of a
+  cohomology run, and forms only the columns the requested bars need. Methods and credits: `docs/TECHNIQUES.md` §5.11.
+* `tests/test_cycles.py`: an independent, definition-level checker (also in CI). Default runs give the same output as before.
+
 ### Čech and alpha persistence in R^d (new)
 
 * **`--filtration cech` / `alpha` in any dimension**, H0–H3 (`--maxdim`, default 2), and `perseus.cech` /

@@ -7,6 +7,7 @@
     r["certificate"]["bad_primes"]                  # {p: {"only_over_Fp": ..., "only_over_Q": ..., ...}}
     perseus.rips(points, maxdim=2, coeff=2)         # just the F_2 barcode
     perseus.rips(points, maxdim=2, mode="fast")     # random primes: faster on torsion-heavy inputs, NOT a proof
+    perseus.rips(points, cycles=True)["cycles"][1]  # a representative cycle for every H1 bar (any explicit complex too)
     perseus.cech(points)                            # Cech = alpha persistence in R^d (H0-H2 by default), certified over Q
     perseus.cubical(image), perseus.flag([(0, 1, 0.5), ...]), perseus.simplices([((0, 1, 2), 3.0), ...]), perseus.cells([...])
 
