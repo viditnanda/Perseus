@@ -17,11 +17,13 @@ Everything is automated by `.github/workflows/release.yml` once two one-time ste
    `PERSEUS_VERSION` in `src/perseus.cpp`, and date the top entry of `CHANGELOG.md`.
 2. Tag and push: `git tag v6.0.0 && git push origin v6.0.0`.
 3. The workflow builds the Linux, macOS (Apple silicon and Intel) and Windows executables and attaches them
-   to a GitHub release, then builds the Python wheels (Linux, macOS) and source package and uploads them to
+   to a GitHub release, then builds the Python wheels (Linux on x86-64 and ARM, macOS, Windows) and source package and uploads them to
    PyPI. The web page links to `releases/latest`, so it needs no change.
 
-Windows Python wheels are not built: the code relies on 128-bit integers, which Microsoft's compiler lacks.
-Windows users can use the executable, or the Python package under WSL.
+Windows wheels are built with MinGW-w64, because the code relies on 128-bit integers, which Microsoft's compiler lacks.
+The GCC runtime is linked statically, so users need no compiler and no extra DLL. The wheel settings are in
+`[tool.cibuildwheel]` of `python/pyproject.toml`; the `wheels` job of `ci.yml` builds and tests the oldest and newest
+Python on every push, so a release should bring no surprises.
 
 ## Rerunning a release
 

@@ -46,3 +46,17 @@ jobs:
         run: g++ -std=c++17 -O3 -Wall -pthread -Iinclude src/perseus.cpp -o perseus.exe -static
       - name: Smoke test
         run: ./perseus.exe cells tests/fixtures/crt_alias_1.cells --print json | grep -q 294719631262177595678027596519
+  # the wheels a release would build, for the oldest and the newest Python; same settings as release.yml
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pypa/cibuildwheel@v4.4.0
+        with: { package-dir: python }
+        env: { CIBW_BUILD: "cp310-* cp314-*" }
+      - uses: actions/upload-artifact@v4
+        with: { name: "wheels-${{ matrix.os }}", path: wheelhouse/*.whl }

@@ -16,3 +16,12 @@ classifiers = ["Programming Language :: C++", "Programming Language :: Python ::
 [project.urls]
 Homepage = "https://people.maths.ox.ac.uk/nanda/perseus/"
 Source = "https://github.com/viditnanda/perseus"
+
+# Wheels, for the release workflow and for the `wheels` job of ci.yml: the same settings in both.
+[tool.cibuildwheel]
+skip = ["*musllinux*", "*i686*", "*win32*", "cp3??t-*"]
+manylinux-x86_64-image = "manylinux_2_28"     # numpy no longer ships manylinux2014 wheels for new Pythons
+manylinux-aarch64-image = "manylinux_2_28"
+test-requires = ["numpy"]
+# the independent checker of the cycles exercises every coefficient ring and engine; the command line is not needed
+test-command = "python {project}/tests/test_cycles.py 0.5"
