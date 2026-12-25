@@ -147,6 +147,12 @@ struct Prepared {
     }
 };
 
+// The pairing of a cohomology run, recorded on request (cycles.hpp): for each k-cell its death cell.
+struct ExplicitPairs {
+    static constexpr int32_t NONE = -1, ESSENTIAL = -2;       // NONE: the cell kills a class
+    std::vector<std::vector<int32_t>> death;                  // per degree, local (k+1)-index, NONE or ESSENTIAL
+};
+
 // Backend for certify(): degrees kmin..kmax; Clear = the k-cells to skip (pivot rows of degree k-1).
 struct ExplicitBackend {
     typedef std::vector<int32_t> Clear;
@@ -155,6 +161,7 @@ struct ExplicitBackend {
     bool keep_zero_length = false;
     enum Direction { COHOMOLOGY = 0, HOMOLOGY = 1, FORWARD = 2 };
     int direction = COHOMOLOGY;
+    ExplicitPairs* pairs = nullptr;               // cohomology direction only: where to record the pairing
 
     ExplicitBackend(const Prepared& p, int maxdim, int dir = COHOMOLOGY) : P(p), dmax(std::min(maxdim, p.D)), direction(dir) {
         if (direction == HOMOLOGY || direction == FORWARD) P.build_boundaries();
@@ -433,9 +440,13 @@ struct ExplicitBackend {
                 double bb = P.birth[0][young], dd = P.birth[1][el];
                 if (dd > bb || keep_zero_length) out.bars[0].push_back({bb, dd});
                 if (dmax > 0) out.clear_out[0].push_back((int32_t)el);
+                if (pairs) pairs->death[0][young] = (int32_t)el;
                 ++out.columns;
             }
-            for (size_t i = 0; i < n0; ++i) if (find((int32_t)i) == (int32_t)i) out.bars[0].push_back({P.birth[0][i], INF});
+            for (size_t i = 0; i < n0; ++i) if (find((int32_t)i) == (int32_t)i) {
+                out.bars[0].push_back({P.birth[0][i], INF});
+                if (pairs) pairs->death[0][i] = ExplicitPairs::ESSENTIAL;
+            }
             std::sort(out.bars[0].begin(), out.bars[0].end());
             cleared = out.clear_out[0];
             kstart = 1;
@@ -493,11 +504,16 @@ struct ExplicitBackend {
                     }
                     w.swap(tmp); ch = true; ++out.additions;
                 }
-                if (w.empty()) { out.bars[k].push_back({bk[j], INF}); continue; }
+                if (w.empty()) {
+                    out.bars[k].push_back({bk[j], INF});
+                    if (pairs) pairs->death[k][j] = ExplicitPairs::ESSENTIAL;
+                    continue;
+                }
                 T pc = w[0].c;
                 if (ring.partly_zero(pc)) out.unlucky = true;
                 int32_t r = w[0].row;
                 piv_col[r] = j; piv_inv[r] = ring.inv(pc);
+                if (pairs) pairs->death[k][j] = r;
                 double d = P.birth[k + 1][r];
                 if (d > bk[j] || keep_zero_length) out.bars[k].push_back({bk[j], d});
                 if (!top) next_cleared.push_back(r);

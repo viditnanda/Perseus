@@ -284,8 +284,8 @@ inline RipsInput read_binary(const std::string& path, bool f64) {
     return R;
 }
 // simplices: one simplex per line, vertex labels then the birth as the last token; faces are added
-// with the minimum birth of their cofaces
-inline FilteredComplex read_simplices(std::istream& is) {
+// with the minimum birth of their cofaces. labels, if given, receives the name of the i-th 0-cell
+inline FilteredComplex read_simplices(std::istream& is, std::vector<std::string>* labels = nullptr) {
     SimplicialBuilder B; std::string line; std::map<std::string, int> lab;
     while (std::getline(is, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -295,6 +295,7 @@ inline FilteredComplex read_simplices(std::istream& is) {
         for (size_t i = 0; i + 1 < t.size(); ++i) { auto it = lab.find(t[i]); if (it == lab.end()) it = lab.emplace(t[i], (int)lab.size()).first; s.push_back(it->second); }
         B.add(s, std::stod(t.back()));
     }
+    if (labels) { labels->resize(lab.size()); for (auto& kv : lab) (*labels)[kv.second] = kv.first; }
     return B.build();
 }
 // cells: general complex, one cell per line: dim birth [face coef]... ; faces are 0-based line

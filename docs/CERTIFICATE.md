@@ -381,3 +381,49 @@ through a cyclic group of order 1.09·10^50, which includes the 117-bit prime, f
 are the objects of the random-complex torsion studies of Kahle, Lutz, Newman and Parsons (*Cohen–Lenstra heuristics
 for torsion in homology of random complexes*, Exp. Math. 2020), here at every step of the process rather than at its
 end.
+
+## 8. Representative cycles
+
+`--cycles` / `cycles=True` (`cycles.hpp`) adds one cycle per bar. Fix the total order of the cells used by the
+reduction, and let R = D V be the reduction of §1.
+
+* A finite bar comes from a pair (s, t). Its cycle is the reduced column R_t = D V_t, which has latest cell s.
+* An essential bar comes from an unpaired cell s with D V_s = 0. Its cycle is V_s, which has latest cell s.
+
+**Proposition 5.** Over any field, for every filtration value u and degree k, the cycles of the bars [b, d) with
+b ≤ u < d are a basis of H_k(K_u), and a cycle with d finite bounds in K_d.
+
+*Proof.* The cells creating a class are the paired s and the unpaired s. Each of them carries exactly one of the
+cycles above, and that cycle has s as its latest cell. The cycles carried by the k-cells of K_u therefore have
+distinct latest cells, one for each creating cell, so they are a basis of Z_k(K_u). The R_t with t in K_u are a basis
+of B_k(K_u), and they are among them. What is left is a basis of the quotient: the cycles with s in K_u and t absent
+from K_u or missing, which are those of the bars alive at u. (A pair with equal births is never alive.) Finally R_t is
+the boundary of V_t, which is supported on cells up to t. ∎
+
+**Proposition 6.** Over Q, scale each cycle to a primitive integer vector. If a prime p divides no numerator and no
+denominator of a pivot value, the same integer cycles read mod p satisfy Proposition 5 over F_p.
+
+*Proof.* By Lemma 2, V and R are p-integral and their reductions mod p are an F_p reduction with the same pairs. The
+latest coefficient of R_t is the pivot value π(s, t), and that of V_s is 1: both are p-units. So the scaling to a
+primitive vector multiplies by a p-unit. Apply Proposition 5 to the reduction mod p. ∎
+
+So the cycles hold modulo every prime *not* in the certificate's `candidates`. Three remarks.
+
+* **The pivots used by a cycle are not enough.** Take loops a < b, then 2-cells x < y with ∂x = a + p b and ∂y = a.
+  Over Q the pairs are (b, x) and (a, y), and the cycle of the second bar is a itself, found without using any pivot.
+  Mod p, ∂x = a kills it already at x.
+* **For a candidate prime, ask for it:** `--coeff p` gives cycles over F_p. This also covers the bars that exist only
+  over F_p.
+* **The certificate must come from the same matrix.** Cancelling unit pairs with equal births first
+  (`chain.hpp`) keeps every barcode but changes the pivot values: with ∂e = 2v and ∂f = v, all born together, the
+  prime 2 disappears from the list, while the pairing of the original matrix over F_2 is not the one over Q. With
+  `--cycles` the certificate is therefore computed on the complex as given, without that reduction. An edge collapse of
+  a Rips filtration is harmless: the collapsed filtration is contained in the original one at every value, the inclusion
+  is an equivalence, and both the certificate and the cycles are computed on the collapsed one.
+
+*How the pairing over Q is obtained.* By Lemma 2 it is the pairing over F_ℓ, for ℓ the smallest prime dividing no pivot
+value. One run modulo ℓ records it, and the barcode of that run is compared with the certified one. The columns are then
+computed over Q in exact arithmetic, and only those the requested bars need.
+
+*Checks.* `tests/test_cycles.py` tests the statement of Proposition 5 itself, at every filtration value, on complexes
+built by brute force in Python, over Q, F_p and mod non-candidate primes. It uses no cell order, pairing or pivot.

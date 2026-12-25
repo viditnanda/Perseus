@@ -33,6 +33,18 @@ inline double enclosing_radius(const RipsInput& R) {
     return R.n <= 1 ? 0.0 : enc;
 }
 
+// The pairs of a run that are not implicit, recorded on request (cycles.hpp). Cells are colex indices.
+struct RipsPairs {
+    std::vector<std::unordered_map<uint64_t, uint64_t>> finite;    // per degree: birth cell -> death cell
+    std::vector<std::vector<uint64_t>> essential;                  // per degree
+    std::vector<int32_t> h1_third;   // H1 engine: edge ab killed at once by the triangle abw: w, by level (else -1)
+    // (birth, death) sorted, so that the output does not depend on the hash table
+    std::vector<std::pair<uint64_t, uint64_t>> finite_list(int k) const {
+        std::vector<std::pair<uint64_t, uint64_t>> v(finite[k].begin(), finite[k].end());
+        std::sort(v.begin(), v.end()); return v;
+    }
+};
+
 class RipsBackend {
 public:
     typedef std::vector<uint64_t> Clear;     // sorted colex indices of cleared cells
@@ -164,6 +176,64 @@ public:
     size_t num_edges() const { return NE; }
     long long cone_levels() const { return ncone; }
 
+    // ---- cells one at a time, for cycles.hpp. The total order of the reductions, inside a degree, is
+    // (level, flag, colex index): the level is the rank of the longest edge (vertices: 0), and the flag is 0
+    // for the cells of a cone level that contain its apex, 1 for all others.
+    struct Cell {
+        uint64_t lk = 0; idx_t idx = 0;           // level * 2 + flag, colex index
+        bool operator<(const Cell& o) const { return lk != o.lk ? lk < o.lk : idx < o.idx; }
+        bool operator==(const Cell& o) const { return idx == o.idx; }
+        struct Hash { size_t operator()(const Cell& c) const { uint64_t h = c.idx * 0x9e3779b97f4a7c15ULL; return (size_t)(h ^ (h >> 32)); } };
+    };
+    RipsPairs* pairs = nullptr;                   // where run() records the explicit pairs
+    void start_pairs(RipsPairs& p) const {
+        p.finite.assign(dmax + 1, {}); p.essential.assign(dmax + 1, {});
+        p.h1_third.assign(dmax == 1 && use_h1_engine ? NE : 0, -1);
+        // degree 0: the union-find of the constructor again, now with names (the older vertex is the smaller)
+        std::vector<int> par(N); for (int i = 0; i < N; ++i) par[i] = i;
+        auto find = [&](int x) { while (par[x] != x) x = par[x] = par[par[x]]; return x; };
+        for (size_t r = 0; r < NE; ++r) {
+            int u = find(EA[r]), w = find(EB[r]); if (u == w) continue;
+            par[std::max(u, w)] = std::min(u, w); p.finite[0][(uint64_t)std::max(u, w)] = edge_index(EA[r], EB[r]);
+        }
+        for (int i = 0; i < N; ++i) if (find(i) == i) p.essential[0].push_back((uint64_t)i);
+    }
+    Cell cell_of(int k, idx_t idx) const { int32_t v[32]; decode(idx, k + 1, v); return make_cell(v, k + 1, idx); }
+    void cell_vertices(int k, const Cell& c, int32_t* v) const { decode(c.idx, k + 1, v); }
+    double cell_birth(int k, const Cell& c) const { return k == 0 ? 0.0 : EDIAM[c.lk >> 1]; }
+    void cell_boundary(int k, const Cell& c, std::vector<std::pair<Cell, int64_t>>& out) const {
+        int32_t v[32], f[32]; decode(c.idx, k + 1, v); out.clear();
+        for (int i = 0; i <= k; ++i) {
+            for (int q = 0, j = 0; q <= k; ++q) if (q != i) f[j++] = v[q];
+            out.push_back({make_cell(f, k, comb(f, k)), (i & 1) ? -1 : 1});
+        }
+    }
+    // the death cell of a k-cell: recorded by the run, or one of the implicit pairs the run never looks at
+    bool cell_partner(int k, const Cell& c, const RipsPairs& p, Cell& t) const {
+        auto it = p.finite[k].find(c.idx);
+        if (it != p.finite[k].end()) { t = cell_of(k + 1, it->second); return true; }
+        if (k == 0) return false;
+        const uint32_t L = (uint32_t)(c.lk >> 1);
+        int32_t v[32], tv[32], fv[32]; decode(c.idx, k + 1, v);
+        if (APEX[L] >= 0) {                        // cone level: paired with its join with the apex
+            if ((c.lk & 1) == 0) return false;
+            int m = 0; bool placed = false;
+            for (int i = 0; i <= k; ++i) { if (!placed && v[i] > APEX[L]) { tv[m++] = APEX[L]; placed = true; } tv[m++] = v[i]; }
+            if (!placed) tv[m++] = APEX[L];
+            t = make_cell(tv, k + 2, comb(tv, k + 2)); return true;
+        }
+        if (k == 1 && !p.h1_third.empty()) {
+            if (p.h1_third[L] < 0) return false;
+            tv[0] = v[0]; tv[1] = v[1]; tv[2] = p.h1_third[L]; std::sort(tv, tv + 3);
+            t = make_cell(tv, 3, comb(tv, 3)); return true;
+        }
+        std::vector<W> cand(WORDS); idx_t e0; int p0, dp;
+        if (!first_same_level(v, k + 1, L, e0, p0, cand.data())) return false;
+        decode(e0, k + 2, tv); youngest_facet(tv, k + 2, L, fv, dp);
+        if (comb(fv, k + 1) != c.idx) return false;
+        t = make_cell(tv, k + 2, e0); return true;
+    }
+
     template <class R>
     BRun<Clear> run(const R& ring, int kmin, int kmax, const Clear* cleared_in) const {
         BRun<Clear> out; out.kmin = kmin;
@@ -195,6 +265,13 @@ private:
     inline idx_t& bin(int i, int j) { return BIN[(size_t)i * (dmax + 4) + j]; }
     inline idx_t binc(int i, int j) const { return BIN[(size_t)i * (dmax + 4) + j]; }
     inline int rk(int a, int b) const { if (a < b) std::swap(a, b); return RANK[(size_t)a * (a - 1) / 2 + b]; }
+    inline idx_t edge_index(int a, int b) const { if (a < b) std::swap(a, b); return (idx_t)a * (a - 1) / 2 + b; }
+    Cell make_cell(const int32_t* v, int m, idx_t idx) const {
+        Cell c; c.idx = idx; if (m == 1) return c;
+        uint32_t L = level_of(v, m); int flag = 1;
+        if (APEX[L] >= 0) for (int i = 0; i < m; ++i) if (v[i] == APEX[L]) flag = 0;
+        c.lk = (uint64_t)L * 2 + flag; return c;
+    }
     inline idx_t comb(const int32_t* v, int m) const { idx_t s = 0; for (int i = 0; i < m; ++i) s += binc(v[i], i + 1); return s; }
     void decode(idx_t idx, int m, int32_t* v) const {
         int top = N;
@@ -357,6 +434,7 @@ private:
                     if (!pivot_of.count(e0) && !apparent_upper(tv, mk + 1, cols[j].lvl, e0, fv, dp, cand.data())) {
                         pivot_of[e0] = {(int)j, pm(p0 & 1)};          // coefficient +-1 is its own inverse
                         if (!top) next_cleared.push_back(e0);
+                        if (pairs) pairs->finite[k][cols[j].idx] = e0;
                         continue;
                     }
                 }
@@ -413,6 +491,7 @@ private:
                 }
                 pivot_of[piv.idx] = {(int)j, ring.inv(piv.c)};
                 if (!top) next_cleared.push_back(piv.idx);
+                if (pairs) pairs->finite[k][cols[j].idx] = piv.idx;
                 std::sort(wv.begin(), wv.end(), [](const std::pair<idx_t, T>& x, const std::pair<idx_t, T>& y) { return x.first < y.first; });
                 std::vector<std::pair<idx_t, T>> mv;
                 for (size_t a = 0; a < wv.size();) {
@@ -423,7 +502,10 @@ private:
                 }
                 if (!mv.empty()) V[(int)j] = std::move(mv);
                 if (dd > bd) out.bars[k].push_back({bd, dd});
-            } else out.bars[k].push_back({bd, INF});
+            } else {
+                out.bars[k].push_back({bd, INF});
+                if (pairs) pairs->essential[k].push_back(cols[j].idx);
+            }
         }
         std::sort(out.bars[k].begin(), out.bars[k].end());
         std::sort(next_cleared.begin(), next_cleared.end());
@@ -474,6 +556,7 @@ private:
             if (r01) { axpy(bar, ONE, *r01, tmp); bar.swap(tmp); }
             if (bar.empty()) return;
             int g = bar.back().first; T cg = bar.back().second;
+            if (pairs) { int32_t tv[3] = {x0, x1, x2}; pairs->finite[1][edge_index(EA[g], EB[g])] = comb(tv, 3); }
             ++out.additions;
             if (ring.partly_zero(cg)) out.unlucky = true;
             if (!ring.is_pm1(cg)) {
@@ -510,7 +593,11 @@ private:
             if (!born) par[std::max(u, v)] = std::min(u, v);
             if (born) {
                 bool free_w = false;
-                for (int t = 0; t < WORDS; ++t) if (Ga[t] & Gb[t] & ~(Aa[t] | Ab[t])) { free_w = true; break; }
+                for (int t = 0; t < WORDS; ++t) if (W fr = Ga[t] & Gb[t] & ~(Aa[t] | Ab[t])) {
+                    free_w = true;
+                    if (pairs) pairs->h1_third[r] = t * 64 + __builtin_ctzll(fr);    // abw comes first in its level
+                    break;
+                }
                 if (!free_w) { Rm[(int)r] = SVec{{(int)r, ONE}}; Ri[(int)r].push_back((int)r); setact(a, b, true); }
             }
             C.clear();
@@ -531,7 +618,10 @@ private:
         const double INF = std::numeric_limits<double>::infinity();
         // d_2 has at most NE rows and columns with 3 entries +-1
         out.note_bound(1, (double)NE * 0.5 * std::log2(3.0), (double)NE);
-        for (auto& kv : Ri) out.bars[1].push_back({EDIAM[kv.first], INF});
+        for (auto& kv : Ri) {
+            out.bars[1].push_back({EDIAM[kv.first], INF});
+            if (pairs) pairs->essential[1].push_back(edge_index(EA[kv.first], EB[kv.first]));
+        }
         std::sort(out.bars[1].begin(), out.bars[1].end());
     }
 };
