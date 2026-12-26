@@ -22,6 +22,18 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Representative cycles for Čech and alpha (new)
+
+* **`--cycles`** and `cycles=` with `--filtration cech|alpha` / `perseus.cech`: chains of simplices on the input points, in every degree
+  and from every engine, over Q or F_p (`docs/CERTIFICATE.md` §8.1). In R³ they come from the general Delaunay engine; where the lazy
+  engine would run, the explicit one does. No cocycles yet.
+
+### Čech and alpha in the plane (new engine)
+
+* Points in R² go to an engine of their own (`--engine plane`, the default there; `include/perseus/cech_plane.hpp`): an exact Delaunay
+  triangulation by divide and conquer and one union-find on its dual graph. No matrix is reduced. On 100,000 points it is
+  10–13× faster than GUDHI, integer grids included.
+
 ### Čech H1 in high dimension, and every degree (new)
 
 * **New engine for H0 and H1** (`--engine edges`, `include/perseus/cech_h1.hpp`), the default for `--maxdim 1` from R⁵ on and in R⁴ up
@@ -32,6 +44,7 @@
   nonzero is now an error. The default is still `maxdim = 2`.
 * The Delaunay and explicit engines decide most predicates with a Cholesky solve and an error bound, in double or double-double.
 * `--engine` is now honoured for points in R³ on the command line, as it was in Python.
+* The edge engine runs on all cores (`--threads`, `threads=`): distances, critical edges and the planning of the sweep.
 * Benchmarks against Veločech: `bench/cech_rd/vs_velocech.py`.
 
 ### Python wheels for Windows, Python 3.14 and Linux on ARM (new)

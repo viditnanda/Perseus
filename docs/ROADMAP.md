@@ -170,7 +170,7 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 
 * `cycles.hpp` runs after the certified barcode, so the default path is untouched. A *model* gives boundaries and death cells; `ExplicitModel` and `RipsModel` exist. The engines record their explicit pairs only when `pairs` is set. The total order of the cells matters: `RipsBackend::Cell` documents the one the Rips engines use (level, apex flag, colex; in the H1 engine the triangle that kills an edge at once comes first in its level).
 * **Trap:** the certificate and the pairing must come from the same matrix as the cycles. An earlier version certified the reduced complex (`algebraic_morse`) and took cycles on the original one: 535 of 12,000 tiny tied complexes failed. Hence no reduction with `--cycles`, and the test section "tiny, tied, unit pairs".
-* **Next, in order:** (1) cubical and Čech, by pushing the Morse cycle through the chain map to the original complex (the planar engine needs its own route: region boundaries); (2) record the pairing during the certified run instead of running once more; (3) a cheap shortening step; (4) Laurent coefficients.
+* **Next, in order:** (1) cubical, by pushing the Morse cycle through the chain map to the original complex (the planar engine needs its own route: region boundaries), as done for Čech (26 Dec 2026, `cech_cycles.hpp`); (2) record the pairing during the certified run instead of running once more; (3) a cheap shortening step; (4) Laurent coefficients.
 * **Mutation check:** 13 deliberate bugs (order, implicit pairs, signs, essential chains, scaling, pairing prime) were each detected by `tests/test_cycles.py`. Repeat this when touching the order or the implicit pairs.
 
 ## Cocycles, a drop-in for ripser.py, faster H2 (26 Dec 2026, branch `cocycles`)
@@ -191,8 +191,8 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 ## Čech, after the edge engine (26 Dec 2026)
 
 * H1 with long bars in high dimension is settled by `cech_h1.hpp` (TECHNIQUES 4.13). H2 and H3 with long bars in d ≥ 7 are not: they still use the lazy and explicit routes of 4.10. The sweep of 4.13 (visit each cell at a lower bound for its critical cofaces, park it when it outlives the limit) should extend to them.
-* Not done yet in the edge engine: threads, and a version without the n × n matrix for more than 24,000 points.
-* The plane: GUDHI is faster than our Delaunay route in R², by about 1.2× on random points and 9× on integer grids, where the exact predicates dominate.
+* Not done yet in the edge engine: parallel commits (the reductions, 20–40% of the sweep, run in order), and a version without the n × n matrix for more than 24,000 points.
+* The plane has its own engine now (`cech_plane.hpp`, TECHNIQUES 4.15), faster than GUDHI on every input tried.
 * GCC scalarises 512-bit compiler vectors in a translation unit not compiled for AVX-512, even inside a function with that target, so portable GCC builds use the AVX2 kernels. Clang does not have the problem.
 
 ## Tried and measured, not adopted (do not repeat without a new idea)

@@ -120,7 +120,7 @@ The big cyclic group is 2^2 · 5^2 · 479 · 22303 · 1157339 · p with p a 117-
 
 For `cells`, `sset` and `simplices`, `--integral` adds `integral_homology` (free rank and torsion of H_k of the whole complex, by degree) and, in Q mode, `bad_prime_barcodes` (the full F_p barcode of each bad prime below 2^64); `--image s,t` adds `integral_image`, the image of H_k(K_s; Z) → H_k(K_t; Z); `--torsion` adds `torsion`: per degree, the steps `{"value", "invariant_factors", "primary": {p: exponents}}` where tors H_q(K_t; Z) changes, `groups` (composites standing for all their prime factors) and `proof`. The text forms go to stderr.
 
-`--cycles` adds a representative cycle for every bar, for Rips, `flag`, `simplices`, `cells` and `sset` inputs; `--cycle-min-length l` keeps the bars of length at least l. They go to `prefix_cycles.json`, to the `cycles` field of `--print json`, or to stdout as text: per degree, `{"birth", "death", "cells", "coefficients"}`, a cell being its list of vertices, or its index for `cells` and `sset`. The boundary of a simplex is the alternating sum over its vertices in the order written. Over Q the coefficients are coprime integers, and the same cycles are valid mod every prime that is not in `candidates`; use `--coeff p` for the others. The cycles are not shortened. `--cocycles` does the same with a cocycle for every bar (`prefix_cocycles.json`, field `cocycles`): a cochain that vanishes before the birth and is a cocycle until the death.
+`--cycles` adds a representative cycle for every bar, for Rips, Čech and alpha (simplices on the input points), `flag`, `simplices`, `cells` and `sset` inputs; `--cycle-min-length l` keeps the bars of length at least l. They go to `prefix_cycles.json`, to the `cycles` field of `--print json`, or to stdout as text: per degree, `{"birth", "death", "cells", "coefficients"}`, a cell being its list of vertices, or its index for `cells` and `sset`. The boundary of a simplex is the alternating sum over its vertices in the order written. Over Q the coefficients are coprime integers, and the same cycles are valid mod every prime that is not in `candidates`; use `--coeff p` for the others. The cycles are not shortened. `--cocycles` does the same with a cocycle for every bar (`prefix_cocycles.json`, field `cocycles`): a cochain that vanishes before the birth and is a cocycle until the death.
 
 `--print ripser|perseus|json|none` controls stdout.
 
@@ -140,6 +140,7 @@ perseus.cells([(0, 0.0, []), (1, 1.0, []), (2, 2.0, [(1, 12)])])   # Moore space
 perseus.rips(points=X, coeff=3)                 # plain F_3
 perseus.rips(points=X, mode="proved")           # exact arithmetic throughout (also "fast", seed=..., target=...)
 perseus.rips(X, cycles=True)["cycles"][1]        # a cycle per H1 bar: birth, death, cells (m, 2), coefficients
+perseus.alpha(X, cycles=[1])["cycles"][1]        # the same for the alpha (= Čech) filtration, in any dimension
 perseus.rips(X, cocycles=[1])["cocycles"][1]    # a cocycle per H1 bar, integer-valued over Q; degrees as a list
 perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^d (perseus.alpha is the same function)
 ```
@@ -215,7 +216,9 @@ The field matters here more than one might guess. For 100,000 uniform random poi
 
 The R³ implementation is in `include/perseus/cech3.hpp`; `docs/TECHNIQUES.md` §1.16–1.21 and §4.9 describe it and credit the methods it uses. Timings against GUDHI are under [Benchmarks](#čech-and-alpha-measured-11-dec-2026-2-core-xeon).
 
-**Other dimensions.** Outside R³ one of four engines runs, chosen by `--engine auto` (or named: `edges`, `delaunay`, `lazy`, `explicit`):
+**The plane.** In R² (`--engine plane`, the default there) no matrix is reduced: one union-find on the dual graph of an exact Delaunay triangulation gives H0 and H1 together, by Alexander duality. There are never bad primes. Code: `include/perseus/cech_plane.hpp`, `docs/TECHNIQUES.md` §4.15.
+
+**Other dimensions.** From R⁴ on one of four engines runs, chosen by `--engine auto` (or named: `edges`, `delaunay`, `lazy`, `explicit`; they accept any dimension):
 
 * *edges* (`--maxdim 1`; from R⁵ on, and in R⁴ up to 6000 points): H0 and H1 by a sweep over the edges, after Veločech, with relations over Z. Memory is about 10 n² bytes, whatever the dimension.
 * *delaunay* (d ≤ 5, d = 6 for maxdim ≥ 2, and up to R⁹ for degrees above 3): Perseus's own exact Delaunay triangulation in R^d, whose faces with empty balls are the critical cells. Near-flat inputs and triangulations of more than 8 million cells skip it.
@@ -405,6 +408,21 @@ Every Q barcode is proved. Through H1 Perseus is 4–8× faster than GUDHI Pytho
 
 The last column is the bad-prime certificate over Q. For uniform random points in the cube, 2 is a bad prime at every size measured: the Q and F_2 barcodes differ in 3, 4 and 16 H1 bars at 100,000, 300,000 and 1,000,000 points. GUDHI computes over one prime field per run, F_2 here, and has no way to tell when the field matters. On the 100,000-point cloud the three Q bars were confirmed by an independent reduction of the Morse complex over F_3. The other inputs have no bad primes.
 
+### Čech and alpha in the plane (measured 26 Dec 2026, 2-core Xeon)
+
+`bench/vs_gudhi_plane.py` (Intel Xeon @ 2.80 GHz; GUDHI Python 3.13.0): in-process times with the points in memory, one thread, medians of 3 (GUDHI exact: single runs), squared radii, H0 and H1. Every Perseus barcode equals the one of GUDHI's `exact` mode. The last column is GUDHI safe over Perseus with the Q barcode proved.
+
+| input | Perseus, Q proved | Perseus, F_2 | GUDHI safe (default) | GUDHI exact | ratio |
+|---|---|---|---|---|---|
+| uniform in the square, 100,000 points | 0.17 s / 0.07 GB | 0.17 s | 1.64 s / 0.18 GB | 6.16 s | 10× |
+| 50 Gaussian clusters, 100,000 points | 0.16 s / 0.07 GB | 0.16 s | 1.60 s / 0.18 GB | 6.58 s | 10× |
+| noisy circle, 100,000 points | 0.16 s / 0.07 GB | 0.16 s | 1.59 s / 0.18 GB | 5.76 s | 10× |
+| integer grid, 99,856 points | 0.09 s / 0.08 GB | 0.08 s | 0.94 s / 0.18 GB | 2.60 s | 11× |
+| grid with spacing 0.1, 99,856 points | 0.19 s / 0.08 GB | 0.18 s | 2.38 s / 0.24 GB **(wrong)** | 4.09 s | 13× |
+| uniform in the square, 1,000,000 points | 1.97 s / 0.34 GB | 2.01 s | 23.92 s / 1.42 GB | 79.42 s | 12× |
+
+On the grid with spacing 0.1, whose squares are not exactly square in binary, GUDHI's `safe` mode returns a barcode that differs from its own `exact` one.
+
 ### Čech and alpha in R^d (measured 22 Dec 2026, 2-core Xeon)
 
 Same machine; every run in its own process with one thread and a 6.5 GB address-space cap (Cecher: 6 GB). Perseus is timed as a command (`perseus points … --filtration cech --threads 1`), process start and reading the text file included; GUDHI in-process around `AlphaComplex(...).create_simplex_tree()` and `compute_persistence(homology_coeff_field=2)`, pruned above maxdim + 1; Cecher (commit f14a119, built with `-march=native`) as a command; its times come from a run earlier the same day on the same inputs. Single runs. Scripts: `bench/cech_rd/vs_gudhi_rd.py`, `bench/cech_rd/vs_cecher.py`.
@@ -474,7 +492,23 @@ The torus row is the long-bar case: the lazy engine passes its budget and the ex
 | noisy sphere, 500 points, R⁵ | H≤2 | 0.45 s | 0.46 s | 12.46 s | 27.5× |
 | uniform in the cube, 300 points, R¹⁰ | H≤2 | 4.10 s | 4.15 s | 5.14 s | 1.3× |
 
-In R³ Perseus uses its Delaunay engine, not the edge engine. The margin is least where points nearly fill a high-dimensional space with noise (the torus in R¹⁰⁰). Not measured: more than one thread. Veločech can also spread its distance computations over threads; the edge engine does not use them yet.
+In R³ Perseus uses its Delaunay engine, not the edge engine. The margin is least where points nearly fill a high-dimensional space with noise (the torus in R¹⁰⁰).
+
+With two threads each (`BENCH_THREADS=2`, all cores of this machine; Veločech uses them for the distances, the edge engine also for planning the visits), H≤1, 26 Dec 2026:
+
+| input | Perseus, Q proved | Veločech (F_2) | ratio |
+|---|---|---|---|
+| uniform in the cube, 2,000 points, R¹⁰ | 0.89 s | 1.88 s | 2.1× |
+| noisy sphere, 2,000 points, R¹⁰ | 1.58 s | 4.60 s | 2.9× |
+| noisy flat 2-torus, 2,000 points, R¹⁰ | 0.44 s | 1.33 s | 3.0× |
+| uniform in the cube, 1,000 points, R²⁰ | 1.33 s | 4.33 s | 3.3× |
+| uniform in the cube, 3,000 points, R⁶ | 0.49 s | 1.70 s | 3.5× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | 2.60 s | 5.59 s | 2.2× |
+| noisy flat 2-torus, 5,000 points, R¹⁰ | 4.16 s | 13.80 s | 3.3× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | 2.24 s | 6.51 s | 2.9× |
+| uniform in the cube, 5,000 points, R¹⁰ | 5.17 s | 13.60 s | 2.6× |
+
+The reductions themselves run in order, so the gain from a second thread is 1.1–1.7×. More than two threads were not measured.
 
 ### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
 
@@ -562,7 +596,18 @@ The changes behind the H2 numbers also apply to the command line. On the test ma
 | noisy sphere, 300 points, H≤2 | 0.12 s | 0.13 s | 0.008 s | 0.002 s |
 | torus, 500 points, H≤2 | 0.19 s | 0.24 s | 0.041 s | 0.010 s |
 
-The cycles themselves are cheap; on inputs where the barcode run dominates, `--cycles` costs up to about one more such run. Runs without `--cycles` are unchanged. Not compared: Ripserer.jl, OAT and HomCloud, which also give cycles.
+The cycles themselves are cheap; on inputs where the barcode run dominates, `--cycles` costs up to about one more such run. Runs without `--cycles` are unchanged.
+
+Čech and alpha (26 Dec 2026, one thread, medians of three, files written; the barcode column is the run without `--cycles`):
+
+| case | engine | barcode | with cycles |
+|---|---|---|---|
+| uniform, 100,000 points in R², H≤1 | plane | 0.53 s | 1.54 s |
+| noisy sphere, 2000 points in R¹⁰, H≤1 | edges | 1.98 s | 4.19 s |
+| uniform, 5000 points in R³, H≤2 | cech3; delaunay with cycles | 0.17 s | 0.67 s |
+| uniform, 300 points in R¹⁰, H≤2 | lazy; explicit with cycles | 3.94 s | 114 s |
+
+The last row shows the weak spot: cycles need the Morse complex, so they lose the lazy engine. Not compared: Ripserer.jl, OAT and HomCloud, which also give cycles.
 
 ### Magnitude homology (measured 18 Nov 2026, 2-core Xeon)
 
@@ -721,9 +766,9 @@ Two things differ from the old programs:
 * **Cubical engines:** `make test-cubical` (`tests/t_cubical_morse.cpp`) runs the discrete-gradient engine against the classic one on random grids with heavy ties, absent cells and nearly distinct values. It compares barcodes over F_2, F_3, F_5 and Q (int64 and multi-modular), with and without zero-length bars, and from every degree with clearing data. It also compares certificates in auto and fast mode. It checks the Morse complex itself: every column is recomputed by recursion over gradient paths, along with the filtration order, δδ = 0, and the apparent pairs. The complex must be the same for one and for three threads, and the lock-free reduction must give the bars, clearing data and pivot values of the serial one over F_2, F_3, a 62-bit prime field and Q. It also covers degenerate shapes (axes of length 0, 1 and 2, very elongated grids, a single cube, grids entirely absent or constant) and the int64 guard: with the bound on path sums lowered, the engine must refuse, and the default must fall back to the classic engine.
 * **Chain complexes, simplicial sets, magnitude, Laurent:** `make test-chain`. `tests/t_chain.cpp`: Smith forms (with the bigint fallback), integral homology and images on RP^2 and two-stage filtrations, minimal spheres, torus, Klein bottle, RP^2 as simplicial sets, BZ/2, BZ/3, BS_3 (H_3 = Z/6), nerves with non-identity endomorphisms, suspensions, weighted poset nerves against order complexes, and on random complexes that the algebraic Morse reduction preserves barcodes over F_2, F_3, F_5 and Q, bad primes, integral homology and every image. `tests/t_magnitude.cpp`: the integral answer reduced by universal coefficients against field reductions of the unreduced complexes (trees, cycles, random graphs, directed and not), and the Z/2 of the Kaneta–Yoshinaga graph of RP^2. `tests/t_laurent.cpp`: Alexander polynomials of knots by Fox calculus, Z[t, t^-1]/(2, t + 1), the cylinder covering the torus, and on random complexes the Q(t) and F_p(t) barcodes against the rank function, the bad irreducibles against evaluation at t = t0 through the explicit engine, and the homology over Q[t, t^-1] and F_p[t, t^-1] against evaluation. `tests/t_howell.cpp`: the Howell sweeps against plain F_p reductions (pairs) and brute-force enumeration of spans modulo p^k (lengths), in one-word and BigInt arithmetic. The Python suite checks torsion trajectories against a Smith form at every t on random chain complexes, and that sweeps and reruns classify alike.
 * **Finite groups:** `make test-pcgroup`. `tests/t_pcgroup.cpp`: closed forms (cyclic groups of composite order, elementary abelian groups and their rings, generalised quaternion groups to order 64, dihedral groups against Handel's formula, S_3), the Künneth formula on direct products (mixed primes and mixed relative orders), universal coefficients between the integral and the mod-p engines for every group and every prime dividing its order, H_n(G; Z) against HAP for 12 groups of orders 8–32 (A_4, S_4 and SL(2,3) among them), mod-2 and mod-3 rings (dimensions and generator degrees) against the Green–King database through degree 10 for SmallGroup(64, 138), (128, 1000), (27, 3) and (27, 4), the F_p splitting (its cycles and cocycles are dual bases) and agreement of the two product modes, and rejection of tables that are not groups and sequences that are not pcgs; and the Sylow route: H_n(G; Z) against HAP for A_5, PSL(2,7), A_6, A_7 and M_11, mod-p rings against the Green–King database and the literature (M_11 and M_12 mod 2, A_5 mod 2 and 5, PSL(2,7) mod 7), universal coefficients between its integral and mod-p results for every prime, agreement with the direct engine on S_4, GL(2,3) and (C4 × C4) : S3, and rejection of inconsistent inputs; and maps and persistence: Ellis–King's lower central persistence matrix of D_64, 18 series (quotient series L, L_p, D, Z and subgroup series of groups of orders 16 to 81) against HAP's persistence matrices in degrees 1 to 3 (and all 341 such series of the groups of orders 16, 27, 32 and 81 in a one-off sweep), functoriality, naturality of cup products under the induced maps, and rejection of maps that are not homomorphisms.
-* **Čech / alpha:** `make test-cech` (`tests/t_cech3.cpp`, `tests/t_cechd.cpp`, `tests/t_cech_h1.cpp`) compares the Čech engine with a brute-force Čech complex (every simplex up to dimension 3 with its smallest enclosing ball) over F_2, F_3 and Q, bad primes included, on generic points, small integers, grids, cospherical, coplanar, collinear and repeated points and an FCC lattice piece. It also checks invariance under permuting and rescaling the points, the three value scales, and d∘d = 0 over Z. `bench/vs_gudhi_cech.py` compares with GUDHI's exact alpha complex on the benchmark inputs.
+* **Čech / alpha:** `make test-cech` (`tests/t_cech3.cpp`, `tests/t_cechd.cpp`, `tests/t_cech_h1.cpp`, `tests/t_cech_plane.cpp`) compares the Čech engine with a brute-force Čech complex (every simplex up to dimension 3 with its smallest enclosing ball) over F_2, F_3 and Q, bad primes included, on generic points, small integers, grids, cospherical, coplanar, collinear and repeated points and an FCC lattice piece. It also checks invariance under permuting and rescaling the points, the three value scales, and d∘d = 0 over Z. `bench/vs_gudhi_cech.py` compares with GUDHI's exact alpha complex on the benchmark inputs.
 * **Drop-in for ripser.py:** `tests/test_ripser_compat.py` calls `perseus.compat` and ripser.py in the same way, over every option, and compares everything they return; cocycles are checked against the definition.
-* **Representative cycles and cocycles:** `tests/test_cycles.py` (Python module and command line). An independent checker builds each complex by brute force and tests, at every filtration value, that the living cycles are a basis of homology and that each finite one bounds at its death: over Q, F_p, and mod every tested prime that is not a candidate. Inputs: random chain complexes over Z with ties, RP² and tori, Linial–Meshulam processes, int64 overflow, and Rips with every engine, collapse, ties and thresholds.
+* **Representative cycles and cocycles:** `tests/test_cycles.py` (Python module and command line). An independent checker builds each complex by brute force and tests, at every filtration value, that the living cycles are a basis of homology and that each finite one bounds at its death: over Q, F_p, and mod every tested prime that is not a candidate. Inputs: random chain complexes over Z with ties, RP² and tori, Linial–Meshulam processes, int64 overflow, Rips with every engine, collapse, ties and thresholds, and Čech with every engine against the full Čech complex (exact enclosing balls in rational arithmetic).
 * **Examples:** `make examples` (`examples/run_all.sh`) runs every example in `examples/`, command line and Python; CI runs it on every push.
 * **Fuzzing:** `tests/fuzz_cubical.py` drives the Python module against the explicit complex (F_2, F_3, and Q with bad primes, with absent cells) and against CubicalRipser (F_2). It uses value distributions built for ties: few integer levels, quantised smooth fields, step functions, ±0, extreme magnitudes, plus degenerate shapes.
 
@@ -731,8 +776,8 @@ The current tree passes all of them.
 
 ## Limitations and roadmap
 
-* Čech and alpha persistence: degrees up to 10. High degrees in high dimension are expensive by nature (25 points in R¹¹ through H10: more than 110 s). For maxdim 1 the edge engine keeps an n × n matrix (about 10 n² bytes), so above 24,000 points in R⁵ and higher the slower engines are used. In the plane GUDHI is faster: about 1.2× on random points and 9× on a 100,000-point integer grid. On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius, where the enumeration of critical cells is expensive (500 points on a 2-sphere in R^10 through H2: about 2.5 minutes).
-* Representative cycles and cocycles (`--cycles`, `--cocycles`) are not shortened, and there are none yet for cubical grids, Čech/alpha, or Laurent coefficients. They turn off the splitting of Rips inputs into components and the cancellation of unit pairs, and over Q they need the proved mode.
+* Čech and alpha persistence: degrees up to 10. High degrees in high dimension are expensive by nature (25 points in R¹¹ through H10: more than 110 s). For maxdim 1 the edge engine keeps an n × n matrix (about 10 n² bytes), so above 24,000 points in R⁵ and higher the slower engines are used. On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius, where the enumeration of critical cells is expensive (500 points on a 2-sphere in R^10 through H2: about 2.5 minutes).
+* Representative cycles and cocycles (`--cycles`, `--cocycles`) are not shortened, and there are none yet for cubical grids or Laurent coefficients. For Čech and alpha there are cycles but no cocycles. They turn off the splitting of Rips inputs into components and the cancellation of unit pairs, and over Q they need the proved mode.
 * Dense Rips inputs (distance matrices) are still n × n; point clouds and graphs go through the sparse route when it pays.
 * Classifying many candidate primes dominates on torsion-heavy inputs. On explicit complexes the small candidates are settled in batches by Howell sweeps when that is cheaper (2.2–6× faster on the benchmarks above). Candidates of at least 2^63 are still one run each, and implicit Rips and cubical inputs still rerun every candidate.
 * Laurent coefficients cover Q(t), Q[t, t^-1], its residue fields and F_p(t), F_p[t, t^-1], not Z[t, t^-1] itself; images over Q[t, t^-1] are not computed yet. Finite twisted coefficients (Z[t]/(t^n − 1), for Milnor fibres) are planned.

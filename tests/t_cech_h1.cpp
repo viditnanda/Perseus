@@ -46,7 +46,7 @@ static Res solve(const FilteredComplex& C, int dir) {
 static long long extras = 0, swaps = 0;
 static void compare(const std::string& name, const Cloud& X, int d) {
     static int turn = 0; const int width = (const int[]){4, 3, 1}[turn++ % 3];     // every vector width in turn
-    cech_h1::Engine E(width); FilteredComplex C = E.run(X, d, [](double r2) { return r2; }); extras += (long long)E.st.extra; swaps += E.st.swaps;
+    cech_h1::Engine E(width, 1 + turn / 3 % 3); FilteredComplex C = E.run(X, d, [](double r2) { return r2; }); extras += (long long)E.st.extra; swaps += E.st.swaps;
     const std::string v = C.validate(true); check(v.empty(), name + ": valid (" + v + ")");
     Cloud U; { std::set<std::vector<double>> S; for (size_t i = 0; i < X.size(); i += d) { std::vector<double> p(X.begin() + i, X.begin() + i + d); if (S.insert(p).second) U.insert(U.end(), p.begin(), p.end()); } }
     Res a = solve(C, ExplicitBackend::HOMOLOGY), b = solve(brute(U, d), ExplicitBackend::COHOMOLOGY); std::string why;

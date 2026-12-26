@@ -297,6 +297,78 @@ for t in range(N(3)):                            # degree 3 on neighbour lists
     P = npr.normal(size=(10, 4)); P /= np.linalg.norm(P, axis=1)[:, None]; D = np.sqrt(((P[:, None] - P[None]) ** 2).sum(-1)); thr = 1.4
     full_check(f"S^3 cloud, lists #{t}", rips_complex(D, 3, thr), lambda **a: perseus.rips(distances=D, maxdim=3, threshold=thr, engine="lists", **a), 3, fields=("Q", 3), good_primes=(2,))
 
+# ---- Čech and alpha: the full Čech complex by brute force, with exact smallest enclosing balls ----
+section = "Cech"
+def solve_exact(G, b):                            # None if singular
+    n = len(G); M = [[Fraction(x) for x in r] + [Fraction(y)] for r, y in zip(G, b)]
+    for c in range(n):
+        q = next((i for i in range(c, n) if M[i][c]), None)
+        if q is None: return None
+        M[c], M[q] = M[q], M[c]; f = M[c][c]; M[c] = [x / f for x in M[c]]
+        for i in range(n):
+            if i != c and M[i][c]: g = M[i][c]; M[i] = [x - g * y for x, y in zip(M[i], M[c])]
+    return [r[-1] for r in M]
+def enclosing(P):                                 # squared radius: the least circumball of a subset that holds all
+    dot = lambda u, v: sum(a * b for a, b in zip(u, v)); best = None
+    for w in range(1, min(len(P), len(P[0]) + 1) + 1):
+        for S in itertools.combinations(P, w):
+            U = [[a - b for a, b in zip(q, S[0])] for q in S[1:]]
+            x = solve_exact([[2 * dot(u, v) for v in U] for u in U], [dot(u, u) for u in U])
+            if x is None: continue
+            c = [S[0][i] + sum(l * u[i] for l, u in zip(x, U)) for i in range(len(S[0]))]; r = sum((a - b) ** 2 for a, b in zip(c, S[0]))
+            if (best is None or r < best) and all(sum((a - b) ** 2 for a, b in zip(c, q)) <= r for q in P): best = r
+    return best
+def cech_complex(P, maxdim):                      # duplicates: the engines keep the first copy
+    Q = [[Fraction(float(x)) for x in p] for p in P]; ids = [i for i in range(len(Q)) if Q[i] not in Q[:i]]
+    return simplicial({s: float(enclosing([Q[i] for i in s])) for k in range(1, maxdim + 3) for s in itertools.combinations(ids, k)})
+def cech_check(name, P, maxdim, engine):
+    X = cech_complex(P, maxdim); vals = np.array(sorted({b for c in X.cells.values() for b in c.values()}))
+    def snap(x):
+        if x == inf: return x
+        v = float(vals[np.argmin(np.abs(vals - x))]); assert abs(v - x) <= 1e-9 * max(v, 1e-300), (name, x, v); return v
+    for f in ("Q", 2, 3):
+        r = perseus.cech(P, maxdim=maxdim, scale="squared", engine=engine, coeff=f, cycles=True); plain = perseus.cech(P, maxdim=maxdim, scale="squared", engine=engine, coeff=f)
+        for k in range(len(r["cycles"])):
+            cyc = unpack(r, k); close = lambda A, B: len(A) == len(B) and all(a == b or abs(a - b) <= 1e-9 * abs(b) for u, v in zip(A, B) for a, b in zip(u, v))
+            check(f"{name} {engine} {f} H{k} bars", [c[:2] for c in cyc] == positive(r["barcode"][k]) and close(sorted(map(tuple, positive(r["barcode"][k]))), sorted(map(tuple, positive(plain["barcode"][k])))))
+            cyc = [(snap(b), snap(d), z) for b, d, z in cyc]
+            for q in (0, 2, 3, 5) if f == "Q" else (f,):
+                if q and f == "Q" and q in r["certificate"]["candidates"]: skipped[q] += 1; continue
+                e = verify(X, k, cyc, q); check(f"{name} {engine} {f} mod {q} H{k}", not e, e)
+            check(f"{name} {engine} {f} H{k} normal", all(next(iter(z.values())) > 0 and (gcd(*z.values()) == 1 if f == "Q" else next(iter(z.values())) == 1) for _, _, z in cyc))
+def cloud(kind, n, d):
+    if kind == "uniform": return npr.random((n, d))
+    if kind == "grid": return npr.integers(0, 3, (n, d)).astype(float)          # ties, duplicates, cospherical points
+    t = npr.random(n) * 2 * np.pi; Y = npr.normal(size=(n, d)) * 0.02; Y[:, 0] += np.cos(t); Y[:, 1] += np.sin(t); return Y
+for rep in range(N(3)):
+    for kind in ("uniform", "grid", "circle"):
+        for d, md, n, engines in ((2, 1, 9, ("auto", "plane", "edges", "delaunay", "explicit")), (3, 2, 8, ("auto", "edges", "delaunay", "explicit")), (4, 3, 7, ("auto", "delaunay", "explicit")),
+                                  (5, 1, 9, ("auto", "delaunay")), (6, 2, 8, ("auto", "lazy")), (8, 3, 7, ("auto",))):
+            P = cloud(kind, n, d)
+            for e in engines:
+                m = 1 if e == "edges" else md
+                try: cech_check(f"{kind} {n} R^{d} #{rep}", P, m, e)
+                except RuntimeError as ex:
+                    if "affinely span" not in str(ex): raise
+# torsion: points whose Čech complex passes through a projective plane (the certificate names 2; the cycles stay right)
+RPV = np.array([[1, 1, 0, 0, 0, 0], [0, 1, 1, 0, 0, 0], [0, 0, 1, 1, 0, 0], [0, 0, 0, 1, 1, 0], [0, 0, 0, 0, 1, 1], [1, 0, 0, 0, 0, 1]], float)
+cech_check("octahedral", RPV, 2, "auto")
+# larger clouds: every cycle closes and is born with its bar, all engines agree on the bars
+def closes(z, k):
+    dz = Counter()
+    for s, x in z.items():
+        for i in range(len(s)): dz[s[:i] + s[i + 1:]] += (-1) ** i * x
+    return k == 0 or not any(dz.values())
+for kind, n, d, md in (("uniform", 400, 2, 1), ("uniform", 200, 3, 2), ("circle", 300, 6, 1), ("uniform", 60, 4, 3), ("uniform", 30, 7, 2)):
+    P = cloud(kind, n, d); r = perseus.cech(P, maxdim=md, cycles=True); Q = [[Fraction(float(x)) for x in p] for p in P]
+    for k in range(md + 1):
+        cyc = unpack(r, k); check(f"{kind} {n} R^{d} H{k} closes", all(closes(z, k) for _, _, z in cyc))
+        some = rng.sample(cyc, min(8, len(cyc)))
+        check(f"{kind} {n} R^{d} H{k} birth", all(abs(max(enclosing([Q[i] for i in s]) for s in z) - Fraction(b) ** 2) <= 1e-9 * b * b for b, _, z in some))
+r = perseus.cech(cloud("circle", 200, 5), maxdim=1, cycles=[1], cycle_min_length=0.3); check("one long loop", len(r["cycles"][1]) == 1 and not r["cycles"][0])
+try: perseus.cech(cloud("circle", 20, 5), cocycles=True); check("cocycles refused", False)
+except ValueError: check("cocycles refused", True)
+
 section = "interface"
 P = npr.random((40, 2)); D = np.sqrt(((P[:, None] - P[None]) ** 2).sum(-1))
 r = perseus.rips(P, maxdim=1, cycles=True, cycle_min_length=0.05); full = positive(r["barcode"][1])
@@ -353,8 +425,10 @@ if os.path.exists(PERSEUS) and "--cycles" in subprocess.run([PERSEUS, "--help"],
                 for a1, b1 in itertools.combinations(range(len(w)), 2): sg = -sg if w[a1] > w[b1] else sg
                 v[tuple(sorted(w))] = sg * x
         e = verify(simplicial(closure([(s, float(i)) for i, s in enumerate(RP2)])), k, cyc, 0); check(f"simplices with names H{k}", not e, e)
-    q = subprocess.run([PERSEUS, "points", T + "/p.txt", "--cycles", "--filtration", "cech"], capture_output=True, text=True)
-    check("cech: refused", q.returncode != 0 and "--cycles" in q.stderr, q.stderr)
+    for md, e in (("1", "auto"), ("2", "auto"), ("1", "edges")):
+        for c in ("Q", "3"): same(f"cech H<={md} {c} {e}", cli("points", T + "/p.txt", "--filtration", "cech", "--maxdim", md, "--coeff", c, "--engine", e), perseus.cech(P, maxdim=int(md), coeff=c, cycles=True, engine=e))
+    q = subprocess.run([PERSEUS, "points", T + "/p.txt", "--cocycles", "--filtration", "cech"], capture_output=True, text=True)
+    check("cech cocycles: refused", q.returncode != 0 and "--cocycles" in q.stderr, q.stderr)
     q = subprocess.run([PERSEUS, "points", T + "/p.txt", "--cycles"], capture_output=True, text=True); check("text output", "cycles in degree 1" in q.stdout)
 
 for s in dict.fromkeys(k for k, _ in results): print(f"{s}: {results[s, True]} passed, {results[s, False]} failed")
