@@ -465,7 +465,7 @@ class CubicalBackend {
 public:
     typedef std::vector<uint32_t> Clear;
     bool keep_zero_length = false;
-    CubicalBackend(const CubicalGrid& g, int maxdim, std::string engine = "auto", bool zero_length = false) {
+    CubicalBackend(const CubicalGrid& g, int maxdim, std::string engine = "auto", bool zero_length = false, int threads = 0) {
         keep_zero_length = zero_length;
         if (engine == "auto" || engine == "implicit") { const char* e = getenv("PERSEUS_CUBICAL"); engine = e && *e ? e : "auto"; }
         if (engine != "auto" && engine != "planar" && engine != "morse" && engine != "classic") throw std::runtime_error("cubical engine must be auto, planar, morse or classic");
@@ -482,7 +482,7 @@ public:
         }
         const CubicalGrid& G = g.view ? own : g;
         if (engine != "classic" && CubicalMorse::supports(G)) {
-            try { m.reset(new CubicalMorse(G, maxdim)); return; }
+            try { m.reset(new CubicalMorse(G, maxdim, threads)); return; }
             catch (std::overflow_error&) { if (engine == "morse") throw; }    // a path sum beyond the bound: classic engine
         }
         c.reset(new CubicalClassic(G, maxdim));

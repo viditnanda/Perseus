@@ -12,6 +12,12 @@
   cohomology run, and forms only the columns the requested bars need. Methods and credits: `docs/TECHNIQUES.md` §5.11.
 * `tests/test_cycles.py`: an independent, definition-level checker (also in CI). Default runs give the same output as before.
 
+### Faster 3D and 4D cubical engine
+
+* The discrete-gradient engine runs on all cores (`--threads`, `threads=`), stores two words per voxel instead of one per cell, and skips the
+  parts of the Morse matrix that union-finds and visible pairs settle beforehand. Same barcodes, certificates and bad primes. On two threads it is 1.1–4.4× faster than CubicalRipser 0.1.0 on the README's 3D and 4D grids.
+* All cubical benchmarks re-measured against CubicalRipser 0.1.0 (14 Dec 2026), which is much faster than the version in the 6.1 tables.
+
 ### Čech and alpha persistence in R^d (new)
 
 * **`--filtration cech` / `alpha` in any dimension**, H0–H3 (`--maxdim`, default 2), and `perseus.cech` /

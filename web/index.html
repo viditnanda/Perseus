@@ -75,7 +75,7 @@
   <li><b>Rational barcodes with a proof.</b> One run gives you the barcode over Q and all <em>bad primes</em>: the primes p for which the F<sub>p</sub> barcode is different. For each bad prime it tells you exactly which intervals change. The rational computation is exact, so the certificate is a proof, and on typical data it costs little more than computing over a single prime field.</li>
   <li><b>General inputs.</b> Vietoris–Rips filtrations of point clouds and distance matrices, clique filtrations of weighted graphs, cubical complexes (images and volumes, including periodic ones, straight from numpy), simplicial complexes, simplicial sets, and filtered chain complexes over Z.</li>
   <li><b>Integral answers.</b> Homology over Z of filtered complexes, images of H<sub>*</sub>(K<sub>s</sub>; Z) → H<sub>*</sub>(K<sub>t</sub>; Z), and the torsion of H<sub>*</sub>(K<sub>t</sub>; Z) at every step of a filtration; magnitude homology of graphs; chain complexes over Z[t, t<sup>−1</sup>]; homology and cohomology rings of finite groups.</li>
-  <li><b>Speed.</b> On 2D images it is faster than GUDHI's dedicated image algorithm; on volumes and 4D grids it is 2–3× faster than Cubical Ripser and 5–15× faster than GUDHI; for Vietoris–Rips in degree 2 and up it is usually much faster than Ripser and than edge collapse followed by Ripser; for group homology it is often hundreds of times faster than HAP. See <a href="#perf">performance</a>, including where other tools win.</li>
+  <li><b>Speed.</b> On 2D images it is faster than GUDHI's dedicated image algorithm; on volumes and 4D grids it is 1.1–4.4× faster than Cubical Ripser and 7–49× faster than GUDHI on one thread; for Vietoris–Rips in degree 2 and up it is usually much faster than Ripser and than edge collapse followed by Ripser; for group homology it is often hundreds of times faster than HAP. See <a href="#perf">performance</a>, including where other tools win.</li>
 </ul>
 <div class="callout">
 For example, take 1024 points sampled from O(3), which is two copies of SO(3) ≅ RP<sup>3</sup>. Perseus proves that 2 is the only bad prime:
@@ -299,22 +299,23 @@ perseus.rips(points=X, maxdim=2, coeff=2)          # just F_2</pre>
 
 <h3>Images (F<sub>2</sub>)</h3>
 <table class="spec">
-  <tr><th>image</th><th>Perseus 6.1</th><th>GUDHI 3.13</th><th>Cubical Ripser</th></tr>
-  <tr><td>photograph, 512²</td><td><b>9.8 ms</b> / 40 MB</td><td>13.1 ms / 147 MB</td><td>64.1 ms / 101 MB</td></tr>
-  <tr><td>smoothed noise, 4096²</td><td><b>0.23 s</b> / 253 MB</td><td>0.55 s / 499 MB</td><td>8.54 s / 3.0 GB</td></tr>
-  <tr><td>white noise, 4096²</td><td><b>1.60 s</b> / 451 MB</td><td>1.88 s / 682 MB</td><td>10.1 s / 3.0 GB</td></tr>
-  <tr><td>white noise, 8192²</td><td><b>7.51 s</b> / 1.6 GB</td><td>9.85 s / 2.3 GB</td><td>out of memory</td></tr>
+  <tr><th>image</th><th>Perseus</th><th>GUDHI 3.13</th><th>Cubical Ripser 0.1.0</th></tr>
+  <tr><td>photograph, 512²</td><td><b>7.8 ms</b> / 41 MB</td><td>9.9 ms / 148 MB</td><td>15.4 ms / 49 MB</td></tr>
+  <tr><td>smoothed noise, 4096²</td><td><b>0.19 s</b> / 254 MB</td><td>0.42 s / 526 MB</td><td>0.67 s / 473 MB</td></tr>
+  <tr><td>white noise, 4096²</td><td><b>1.13 s</b> / 452 MB</td><td>1.54 s / 683 MB</td><td>2.54 s / 1.1 GB</td></tr>
+  <tr><td>white noise, 8192²</td><td><b>5.02 s</b> / 1.6 GB</td><td>6.98 s / 2.3 GB</td><td>11.3 s / 3.7 GB</td></tr>
 </table>
-<p class="muted">The planar engine is 1.2–2.4× faster than GUDHI's image algorithm, with 27–73% less memory. Over Q it costs nothing extra.</p>
+<p class="muted">The planar engine is 1.3–2.5× faster than GUDHI's image algorithm, with 27–72% less memory. Over Q it costs almost nothing extra. Perseus and GUDHI use one thread here, Cubical Ripser two.</p>
 
-<h3>Volumes and 4D grids (F<sub>2</sub>)</h3>
+<h3>Volumes and 4D grids (F<sub>2</sub>, two threads)</h3>
 <table class="spec">
-  <tr><th>case</th><th>Perseus 6.1</th><th>Cubical Ripser</th><th>GUDHI 3.13</th></tr>
-  <tr><td>smoothed noise, 192³</td><td><b>3.41 s</b> / 764 MB</td><td>10.7 s / 800 MB</td><td>52.8 s / 2.7 GB</td></tr>
-  <tr><td>white noise, 192³</td><td><b>11.1 s</b> / 1.0 GB</td><td>26.4 s / 1.7 GB</td><td>98.4 s / 3.4 GB</td></tr>
-  <tr><td>smoothed noise, 48⁴</td><td><b>7.35 s</b> / 923 MB</td><td>18.8 s / 1.2 GB</td><td>88.0 s / 4.0 GB</td></tr>
-  <tr><td>white noise, 48⁴</td><td><b>37.5 s</b> / 1.6 GB</td><td>out of memory above 6 GB</td><td>436 s / 5.2 GB</td></tr>
+  <tr><th>case</th><th>Perseus</th><th>Cubical Ripser 0.1.0</th><th>GUDHI 3.13 (one thread)</th></tr>
+  <tr><td>smoothed noise, 192³</td><td><b>0.46 s</b> / 362 MB</td><td>1.85 s / 330 MB</td><td>38.2 s / 2.7 GB</td></tr>
+  <tr><td>white noise, 192³</td><td><b>3.01 s</b> / 605 MB</td><td>7.56 s / 888 MB</td><td>72.7 s / 3.4 GB</td></tr>
+  <tr><td>smoothed noise, 48⁴</td><td><b>1.04 s</b> / 287 MB</td><td>4.62 s / 425 MB</td><td>69.8 s / 4.0 GB</td></tr>
+  <tr><td>white noise, 48⁴</td><td><b>11.5 s</b> / 1.0 GB</td><td>16.8 s / 1.2 GB</td><td>335.9 s / 5.2 GB</td></tr>
 </table>
+<p class="muted">Cubical timings measured 26 Dec 2026 on two cores, in-process from Python; every barcode agrees.</p>
 
 <h3>Vietoris–Rips (F<sub>2</sub>)</h3>
 <table class="spec">

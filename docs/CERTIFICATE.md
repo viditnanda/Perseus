@@ -40,7 +40,8 @@ because every matched pair lies inside one filtration step. So over every field 
 barcodes are equal, and so the bad primes are the same. Lemma 2, applied to M, puts them among the prime
 factors of M's pivot values. Those values are invariants of M, not of D. The *candidate* list can therefore
 differ between the engines; for example, a pivot of 2 adds the candidate 2. Each candidate is settled by a
-rerun, so the list of *bad* primes does not change. Fast mode bounds the minors of M by Hadamard, using
+rerun, so the list of *bad* primes does not change. Before reducing, the engine deletes columns and rows of M that union-finds and apparent pairs have already settled over every ring
+(`docs/TECHNIQUES.md` §4.6); the pairs and the pivot values stay the same. Fast mode bounds the minors of M by Hadamard, using
 the norms of M's columns (the largest m of them, for pairs bounded by m).
 
 ## 2. Three ways to run the Q reduction

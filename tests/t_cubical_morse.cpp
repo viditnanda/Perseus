@@ -36,6 +36,19 @@ static void cmp(const CubicalClassic& c, const CubicalMorse& m, const R& ring, c
 static void run_case(const CubicalGrid& G, int md, const std::string& tag0, int levels = 0, bool absent = false) {
     int d = (int)G.ext.size(); (void)d;
     CubicalClassic C(G, md); CubicalMorse M(G, md);
+    // the Morse complex does not depend on the number of threads (thread_test: small grids are threaded too)
+    { CubicalMorse::thread_test() = true; CubicalMorse M3(G, md, 3); CubicalMorse::thread_test() = false;
+      CubicalMorse M1(G, md, 1); check(M3.same_complex(M1) && M.same_complex(M1), tag0 + ": thread independence");
+      // the lock-free reduction: same bars, clearing data and pivot values as the serial one, over every ring it takes
+      auto lockfree = [&](const auto& r1, const auto& r3, const char* nm) {
+          auto a = M1.run(r1, 0, M1.maxdim(), nullptr); CubicalMorse::thread_test() = true; auto b = M3.run(r3, 0, M1.maxdim(), nullptr); CubicalMorse::thread_test() = false;
+          bool ok = a.bars == b.bars && a.nonunit.size() == b.nonunit.size();
+          for (size_t k = 0; ok && k < a.clear_out.size(); ++k) { auto x = a.clear_out[k], y = b.clear_out[k]; std::sort(x.begin(), x.end()); std::sort(y.begin(), y.end()); ok = x == y; }
+          auto neg = [](const BigInt& x) { return x.abs(); };
+          for (size_t i = 0; ok && i < a.nonunit.size(); ++i) ok = a.nonunit[i].k == b.nonunit[i].k && a.nonunit[i].key == b.nonunit[i].key && a.nonunit[i].res == b.nonunit[i].res && neg(a.nonunit[i].num) == neg(b.nonunit[i].num) && a.nonunit[i].den == b.nonunit[i].den;
+          check(ok, tag0 + ": lock-free reduction over " + nm);
+      };
+      lockfree(GF2(), GF2(), "F2"); lockfree(Mont<uint32_t, 1>({3}), Mont<uint32_t, 1>({3}), "F3"); lockfree(Mont<uint64_t, 1>({4611686018427387847ULL}), Mont<uint64_t, 1>({4611686018427387847ULL}), "F_p, 62 bits"); lockfree(Q64(), Q64(), "Q"); }
     check(M.check_columns() == 0 && M.check_order() == 0 && M.check_dd() == 0, tag0 + ": Morse complex self-check");
     std::string tag = tag0 + " d=" + std::to_string(d) + " ext";
     for (auto e : G.ext) tag += " " + std::to_string(e);

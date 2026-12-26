@@ -75,7 +75,8 @@ static const char* USAGE =
 "  --periodic a,b   cubical/npy: periodic axes (0-based)\n"
 "  --no-classify    Q mode: list candidate primes but do not rerun to classify them\n"
 "  --zero-length    keep zero-length intervals (explicit complexes)\n"
-"  --threads n      threads for prime classification and independent Rips components (default: all cores)\n"
+"  --threads n      threads for 3D and 4D cubical grids, prime classification and independent Rips\n"
+"                   components (default: all cores)\n"
 "  --collapse c     Rips/flag: auto | on | full | off   iterated edge collapse (Boissonnat-Pritam,\n"
 "                   Glisse-Pritam); auto = on for maxdim >= 2 when it removes enough edges\n"
 "  --engine e       Rips/flag: auto | implicit | sparse (explicit flag complex from the radius graph;\n"
@@ -912,7 +913,7 @@ int main(int argc, char** argv) {
             return solve(be, o, IntegralSpec(), cs);
         }
         if (in.is_grid) {
-            CubicalBackend be(in.grid, o.maxdim, o.engine, o.zero); be.keep_zero_length = o.zero;
+            CubicalBackend be(in.grid, o.maxdim, o.engine, o.zero, o.threads); be.keep_zero_length = o.zero;
             CubicalGrid().top.swap(in.grid.top);
             lap("cubical setup");
             if (o.stats) {
