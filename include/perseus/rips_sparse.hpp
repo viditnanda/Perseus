@@ -2,8 +2,8 @@
 //
 // The radius graph is built directly (a uniform grid for low-dimensional point clouds, a streaming scan
 // otherwise), and the flag complex up to the requested skeleton is enumerated from sorted adjacency lists
-// and handed to the explicit engine. Memory is linear in the number of simplices. This is the right path
-// when the graph at the threshold is sparse; dense problems keep the implicit engine with edge collapse.
+// and handed to the explicit engine (--engine sparse | explicit). By default sparse graphs go to the implicit engine
+// as neighbour lists (prefer_lists), and dense ones as tables, with edge collapse.
 #pragma once
 #include "io.hpp"
 #include "complex.hpp"
@@ -40,15 +40,13 @@ inline std::vector<WEdge> radius_edges(const RipsInput& R, double thr) {
     std::vector<WEdge> out;
     const int n = R.n;
     if (R.from_edges && R.lower.empty()) {
-        std::unordered_map<uint64_t, double> best;
+        out.reserve(R.edges.size());
         for (auto& e : R.edges) {
-            int a = std::get<0>(e), b = std::get<1>(e); double w = std::get<2>(e);
-            if (a < b) std::swap(a, b);
-            if (!(w <= thr)) continue;
-            uint64_t key = (uint64_t)a * (uint64_t)n + (uint64_t)b;
-            auto it = best.find(key); if (it == best.end()) best.emplace(key, w); else it->second = std::min(it->second, w);
+            const int a = std::max(std::get<0>(e), std::get<1>(e)), b = std::min(std::get<0>(e), std::get<1>(e)); const double w = std::get<2>(e);
+            if (w <= thr) out.push_back({a, b, w});
         }
-        for (auto& kv : best) out.push_back({(int)(kv.first / n), (int)(kv.first % n), kv.second});
+        std::sort(out.begin(), out.end(), [](const WEdge& x, const WEdge& y) { return x.a != y.a ? x.a < y.a : x.b != y.b ? x.b < y.b : x.w < y.w; });
+        out.erase(std::unique(out.begin(), out.end(), [](const WEdge& x, const WEdge& y) { return x.a == y.a && x.b == y.b; }), out.end());
     } else if (R.lower.empty() && R.pdim > 0 && R.pdim <= 6 && std::isfinite(thr) && thr > 0 && grid_safe(R, thr)) {
         // Uniform grid: neighbours lie in the 3^d surrounding cells. Cells are floor(x / w) with w slightly
         // above thr and |x / w| <= 2^40 (checked by grid_safe), so the rounding of x / w (relative 2^-53, so
@@ -83,47 +81,25 @@ inline std::vector<WEdge> radius_edges(const RipsInput& R, double thr) {
     return out;
 }
 
-// Whether the automatic engine choice should build the flag complex explicitly. The explicit route costs
-// roughly 1.5 us per simplex, the implicit one roughly 30 ns per entry of the n x n distance table, so the
-// explicit route is taken only for n >= 2048, average degree <= 64 and at most n^2 / 50 simplices up to
-// dimension skel. Simplices are counted (not stored) and the count stops at the budget. On return E holds
-// the radius graph when it was built.
-inline bool prefer_sparse(const RipsInput& R, std::vector<WEdge>& E, int skel) {
-    const int n = R.n;
-    if (n < 2048) return false;
-    E = radius_edges(R, R.threshold);
-    if ((double)E.size() > 32.0 * n) return false;
-    const double budget = (double)n * n / 50;
-    std::vector<std::vector<int>> up(n);
-    for (auto& e : E) up[std::min(e.a, e.b)].push_back(std::max(e.a, e.b));
-    for (auto& v : up) std::sort(v.begin(), v.end());
-    double count = n + (double)E.size();
-    if (count > budget) return false;
-    // cliques of size >= 3: extend each clique by common later neighbours
-    std::vector<std::vector<int>> cand(skel + 2);
-    auto rec = [&](auto&& self, int depth) -> bool {          // cand[depth]: common neighbours of the clique
-        if (depth >= skel) return true;                       // clique of size depth + 1 = dimension depth
-        for (int w : cand[depth]) {
-            auto& nxt = cand[depth + 1]; nxt.clear();
-            const auto& uw = up[w];
-            std::set_intersection(cand[depth].begin(), cand[depth].end(), uw.begin(), uw.end(), std::back_inserter(nxt));
-            count += (double)nxt.size();
-            if (count > budget) return false;
-            if (!nxt.empty() && !self(self, depth + 1)) return false;
-        }
-        return true;
-    };
-    for (int v = 0; v < n; ++v) {
-        if (skel < 2) break;
-        for (int w : up[v]) {                                 // edge v-w: triangles through common later neighbours
-            auto& c2 = cand[2]; c2.clear();
-            std::set_intersection(up[v].begin(), up[v].end(), up[w].begin(), up[w].end(), std::back_inserter(c2));
-            count += (double)c2.size();
-            if (count > budget) return false;
-            if (!c2.empty() && !rec(rec, 2)) return false;
-        }
+// Whether the implicit engine should work from neighbour lists instead of n x n tables: when the average degree is at most n / 100
+// (measured on a torus with 300 to 10,000 points; lists are then up to 10 times faster), and always when the tables would be huge.
+// E is filled with the radius graph when it had to be built.
+// fits: whether the implicit engine can index the cells of the whole input; if not, lists are out (but its components may fit).
+inline bool prefer_lists(const RipsInput& R, std::vector<WEdge>& E, bool fits) {
+    const double n = R.n; size_t m;
+    if (R.from_edges && R.lower.empty()) m = R.edges.size();
+    else { if (R.n < 2048) return false; E = radius_edges(R, R.threshold); m = E.size(); }
+    const bool lists = fits && (R.n > 30000 || (double)m * 200 <= n * n);
+    if (!lists && E.empty() && R.n >= 2048) E = radius_edges(R, R.threshold);      // for the split into components
+    return lists;
+}
+// the input as a graph, which is how RipsBackend is told to use lists
+inline void as_graph(RipsInput& R, std::vector<WEdge>& E) {
+    if (!(R.from_edges && R.lower.empty())) {
+        R.edges.clear(); R.edges.reserve(E.size()); for (auto& e : E) R.edges.emplace_back(e.a, e.b, e.w);
+        R.from_edges = true; std::vector<double>().swap(R.lower); std::vector<double>().swap(R.pts); R.pdim = 0;
     }
-    return true;
+    std::vector<WEdge>().swap(E);
 }
 
 // the flag complex of a weighted graph up to dimension skel (simplex value = max of its edge values and

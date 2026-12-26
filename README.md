@@ -120,7 +120,7 @@ The big cyclic group is 2^2 · 5^2 · 479 · 22303 · 1157339 · p with p a 117-
 
 For `cells`, `sset` and `simplices`, `--integral` adds `integral_homology` (free rank and torsion of H_k of the whole complex, by degree) and, in Q mode, `bad_prime_barcodes` (the full F_p barcode of each bad prime below 2^64); `--image s,t` adds `integral_image`, the image of H_k(K_s; Z) → H_k(K_t; Z); `--torsion` adds `torsion`: per degree, the steps `{"value", "invariant_factors", "primary": {p: exponents}}` where tors H_q(K_t; Z) changes, `groups` (composites standing for all their prime factors) and `proof`. The text forms go to stderr.
 
-`--cycles` adds a representative cycle for every bar, for Rips, `flag`, `simplices`, `cells` and `sset` inputs; `--cycle-min-length l` keeps the bars of length at least l. They go to `prefix_cycles.json`, to the `cycles` field of `--print json`, or to stdout as text: per degree, `{"birth", "death", "cells", "coefficients"}`, a cell being its list of vertices, or its index for `cells` and `sset`. The boundary of a simplex is the alternating sum over its vertices in the order written. Over Q the coefficients are coprime integers, and the same cycles are valid mod every prime that is not in `candidates`; use `--coeff p` for the others. The cycles are not shortened.
+`--cycles` adds a representative cycle for every bar, for Rips, `flag`, `simplices`, `cells` and `sset` inputs; `--cycle-min-length l` keeps the bars of length at least l. They go to `prefix_cycles.json`, to the `cycles` field of `--print json`, or to stdout as text: per degree, `{"birth", "death", "cells", "coefficients"}`, a cell being its list of vertices, or its index for `cells` and `sset`. The boundary of a simplex is the alternating sum over its vertices in the order written. Over Q the coefficients are coprime integers, and the same cycles are valid mod every prime that is not in `candidates`; use `--coeff p` for the others. The cycles are not shortened. `--cocycles` does the same with a cocycle for every bar (`prefix_cocycles.json`, field `cocycles`): a cochain that vanishes before the birth and is a cocycle until the death.
 
 `--print ripser|perseus|json|none` controls stdout.
 
@@ -140,6 +140,7 @@ perseus.cells([(0, 0.0, []), (1, 1.0, []), (2, 2.0, [(1, 12)])])   # Moore space
 perseus.rips(points=X, coeff=3)                 # plain F_3
 perseus.rips(points=X, mode="proved")           # exact arithmetic throughout (also "fast", seed=..., target=...)
 perseus.rips(X, cycles=True)["cycles"][1]        # a cycle per H1 bar: birth, death, cells (m, 2), coefficients
+perseus.rips(X, cocycles=[1])["cocycles"][1]    # a cocycle per H1 bar, integer-valued over Q; degrees as a list
 perseus.cech(X, maxdim=2, scale="radius")       # Čech persistence of points in R^d (perseus.alpha is the same function)
 ```
 
@@ -158,7 +159,17 @@ perseus.magnitude(edges, lmax=6)                       # r["table"][(k, l)] = {"
 perseus.laurent([(0, 0, []), (1, 0, [(0, "t - 1")])])  # barcode over Q(t), bad irreducibles, homology over Q[t^±1]
 ```
 
-Every function takes `coeff`, `mode`, `seed`, `target`, `classify`, `threads` and `fp`, as on the command line; `rips`, `flag`, `simplices`, `cells` and `simplicial_set` take `cycles` and `cycle_min_length`; `simplices`, `cells` and `simplicial_set` also take `torsion` and `classify_by` (`auto`, `sweep`, `rerun`); `rips` and `flag` also take `engine` (`auto`, `implicit`, `sparse`) and `collapse`, and `cubical` takes `engine` (`auto`, `planar`, `morse`, `classic`, `explicit`). For the planar engine (the 2D default) the array is read in place, without a copy. A key of `certificate["bad_primes"]` whose entry has `every_prime_factor_of` set is a number all of whose prime factors are bad; `probable_prime` marks a prime above 2^64 known only by Miller–Rabin. `tests/test_python.py` checks the module against the command line.
+Every function takes `coeff`, `mode`, `seed`, `target`, `classify`, `threads` and `fp`, as on the command line; `rips`, `flag`, `simplices`, `cells` and `simplicial_set` take `cycles`, `cocycles` (True, or a list of degrees) and `cycle_min_length`; `simplices`, `cells` and `simplicial_set` also take `torsion` and `classify_by` (`auto`, `sweep`, `rerun`); `rips` and `flag` also take `engine` (`auto`, `implicit`, `lists`, `sparse`) and `collapse`, and `cubical` takes `engine` (`auto`, `planar`, `morse`, `classic`, `explicit`). For the planar engine (the 2D default) the array is read in place, without a copy. A key of `certificate["bad_primes"]` whose entry has `every_prime_factor_of` set is a number all of whose prime factors are bad; `probable_prime` marks a prime above 2^64 known only by Miller–Rabin. `tests/test_python.py` checks the module against the command line.
+
+### Drop-in for ripser.py
+
+```python
+from perseus.ripser import ripser, Rips        # instead of: from ripser import ripser, Rips
+dgms = ripser(X, maxdim=2)["dgms"]
+r = ripser(X, coeff="Q", do_cocycles=True)     # also any prime below 2^62; over Q the cocycles have integer values
+```
+
+Same arguments, same dictionary (`dgms`, `cocycles`, `num_edges`, `dperm2all`, `idx_perm`, `r_cover`), and also `lower_star_img` and `correlation_to_distance`. Distances are rounded to 32-bit floats as ripser.py does, so on a given distance matrix the diagrams are identical bit for bit. The rows are in the same order too, except possibly among bars of one degree born at the same distance. For points the two programs round the distances differently in the last digits. Cocycles are not unique: both programs return valid ones, which can differ. Only numpy is needed. For code you cannot edit, `import sys, perseus.ripser; sys.modules["ripser"] = perseus.ripser` before it is imported.
 
 ## Engines
 
@@ -484,6 +495,31 @@ Random metrics have many bad primes. For 450 uniformly random distances (H≤1):
 * the complete certificate covers 179 non-unit pivots and 225 candidate primes, of which 161 are bad, the largest ≈ 2.6·10¹³;
 * the certificate takes 288 s on 2 cores. Classification is embarrassingly parallel, so `--threads` makes it scale with the core count.
 
+### Against ripser.py (F_2, measured 26 Dec 2026, 2-core Xeon)
+
+`bench/ripser_py.py`: `perseus.ripser` and the package ripser 0.7.1 (its PyPI wheel) called in the same way, in-process, one thread each. For the first two columns only diagrams are asked for, for the last two also cocycles. The script has 52 inputs, from 20 to 2,000 points. Perseus is faster on all of them, by a factor of 2.9 to 165, median 9.5, and all diagrams agree.
+
+| input | ripser.py | Perseus | ripser.py, cocycles | Perseus, cocycles |
+|---|---|---|---|---|
+| noisy circle, 50 points, H≤1 | 0.51 ms | 0.10 ms | 0.55 ms | 0.13 ms |
+| noisy circle, 800 points, H≤1 | 1.07 s | 138 ms | 1.05 s | 142 ms |
+| torus in R^3, 400 points, H≤1 | 92.2 ms | 10.3 ms | 94.6 ms | 11.2 ms |
+| torus in R^3, 2000 points, H≤1 | 15.7 s | 1.27 s | 15.2 s | 1.32 s |
+| cube in R^10, 1000 points, H≤1 | 544 ms | 29.1 ms | 558 ms | 42.5 ms |
+| random distances, 200 points, H≤1 | 4.44 s | 26.9 ms | 4.37 s | 44.6 ms |
+| correlations of noise, 200 points, H≤1 | 102 ms | 2.45 ms | 105 ms | 4.46 ms |
+| sphere, 60 points, H≤2 | 8.40 ms | 0.90 ms | 8.63 ms | 1.04 ms |
+| sphere, 200 points, H≤2 | 529 ms | 82.7 ms | 532 ms | 83.5 ms |
+| cube in R^6, 200 points, H≤2 | 173 ms | 5.75 ms | 174 ms | 6.49 ms |
+| random distances, 60 points, H≤2 | 45.7 ms | 15.3 ms | 49.3 ms | 17.1 ms |
+| random distances, 100 points, H≤2 | 3.24 s | 526 ms | 3.32 s | 533 ms |
+| 8 clusters in R^5, 160 points, H≤2 | 69.7 ms | 0.63 ms | 69.8 ms | 0.80 ms |
+| sphere, 50 points, H≤3 | 37.0 ms | 1.48 ms | 37.2 ms | 1.66 ms |
+
+The margin is smallest for noise through H2, and for sparse input: on radius graphs given as sparse matrices (300 to 10,000 vertices, average degree 10 to 51, with and without vertex births) it was 1.2–2.6× through H1 and 2.7–6.0× through H2.
+
+The changes behind the H2 numbers also apply to the command line. On the test machine of the day, F_2, including process start and reading the file, before and after: Ripser's `sphere_3_192` H≤2 0.33 → 0.21 s (Ripser 0.59 s); 600 points on a sphere H≤2 21.3 → 14.1 s (Ripser 62.1 s); 140 random distances H≤2 35.6 → 4.0 s, and 877 → 37 MB (Ripser 31.4 s, 588 MB). `o3_4096` H≤3 became about 8% slower (0.23 → 0.25 s). The Vietoris–Rips table above is from before these changes.
+
 ### Representative cycles (measured 25 Dec 2026, 2-core Xeon)
 
 `bench/cycles.py`, best of three, over Q. "Barcode" is the whole run without `--cycles`, "with cycles" the whole run with it. The stage has two parts: one more run over a small field, for the pairing, and the cycles of all bars.
@@ -656,7 +692,8 @@ Two things differ from the old programs:
 * **Chain complexes, simplicial sets, magnitude, Laurent:** `make test-chain`. `tests/t_chain.cpp`: Smith forms (with the bigint fallback), integral homology and images on RP^2 and two-stage filtrations, minimal spheres, torus, Klein bottle, RP^2 as simplicial sets, BZ/2, BZ/3, BS_3 (H_3 = Z/6), nerves with non-identity endomorphisms, suspensions, weighted poset nerves against order complexes, and on random complexes that the algebraic Morse reduction preserves barcodes over F_2, F_3, F_5 and Q, bad primes, integral homology and every image. `tests/t_magnitude.cpp`: the integral answer reduced by universal coefficients against field reductions of the unreduced complexes (trees, cycles, random graphs, directed and not), and the Z/2 of the Kaneta–Yoshinaga graph of RP^2. `tests/t_laurent.cpp`: Alexander polynomials of knots by Fox calculus, Z[t, t^-1]/(2, t + 1), the cylinder covering the torus, and on random complexes the Q(t) and F_p(t) barcodes against the rank function, the bad irreducibles against evaluation at t = t0 through the explicit engine, and the homology over Q[t, t^-1] and F_p[t, t^-1] against evaluation. `tests/t_howell.cpp`: the Howell sweeps against plain F_p reductions (pairs) and brute-force enumeration of spans modulo p^k (lengths), in one-word and BigInt arithmetic. The Python suite checks torsion trajectories against a Smith form at every t on random chain complexes, and that sweeps and reruns classify alike.
 * **Finite groups:** `make test-pcgroup`. `tests/t_pcgroup.cpp`: closed forms (cyclic groups of composite order, elementary abelian groups and their rings, generalised quaternion groups to order 64, dihedral groups against Handel's formula, S_3), the Künneth formula on direct products (mixed primes and mixed relative orders), universal coefficients between the integral and the mod-p engines for every group and every prime dividing its order, H_n(G; Z) against HAP for 12 groups of orders 8–32 (A_4, S_4 and SL(2,3) among them), mod-2 and mod-3 rings (dimensions and generator degrees) against the Green–King database through degree 10 for SmallGroup(64, 138), (128, 1000), (27, 3) and (27, 4), the F_p splitting (its cycles and cocycles are dual bases) and agreement of the two product modes, and rejection of tables that are not groups and sequences that are not pcgs; and the Sylow route: H_n(G; Z) against HAP for A_5, PSL(2,7), A_6, A_7 and M_11, mod-p rings against the Green–King database and the literature (M_11 and M_12 mod 2, A_5 mod 2 and 5, PSL(2,7) mod 7), universal coefficients between its integral and mod-p results for every prime, agreement with the direct engine on S_4, GL(2,3) and (C4 × C4) : S3, and rejection of inconsistent inputs; and maps and persistence: Ellis–King's lower central persistence matrix of D_64, 18 series (quotient series L, L_p, D, Z and subgroup series of groups of orders 16 to 81) against HAP's persistence matrices in degrees 1 to 3 (and all 341 such series of the groups of orders 16, 27, 32 and 81 in a one-off sweep), functoriality, naturality of cup products under the induced maps, and rejection of maps that are not homomorphisms.
 * **Čech / alpha:** `make test-cech` (`tests/t_cech3.cpp`) compares the Čech engine with a brute-force Čech complex (every simplex up to dimension 3 with its smallest enclosing ball) over F_2, F_3 and Q, bad primes included, on generic points, small integers, grids, cospherical, coplanar, collinear and repeated points and an FCC lattice piece. It also checks invariance under permuting and rescaling the points, the three value scales, and d∘d = 0 over Z. `bench/vs_gudhi_cech.py` compares with GUDHI's exact alpha complex on the benchmark inputs.
-* **Representative cycles:** `tests/test_cycles.py` (Python module and command line). An independent checker builds each complex by brute force and tests, at every filtration value, that the living cycles are a basis of homology and that each finite one bounds at its death: over Q, F_p, and mod every tested prime that is not a candidate. Inputs: random chain complexes over Z with ties, RP² and tori, Linial–Meshulam processes, int64 overflow, and Rips with every engine, collapse, ties and thresholds.
+* **Drop-in for ripser.py:** `tests/test_ripser_compat.py` calls `perseus.ripser` and ripser.py in the same way, over every option, and compares everything they return; cocycles are checked against the definition.
+* **Representative cycles and cocycles:** `tests/test_cycles.py` (Python module and command line). An independent checker builds each complex by brute force and tests, at every filtration value, that the living cycles are a basis of homology and that each finite one bounds at its death: over Q, F_p, and mod every tested prime that is not a candidate. Inputs: random chain complexes over Z with ties, RP² and tori, Linial–Meshulam processes, int64 overflow, and Rips with every engine, collapse, ties and thresholds.
 * **Examples:** `make examples` (`examples/run_all.sh`) runs every example in `examples/`, command line and Python; CI runs it on every push.
 * **Fuzzing:** `tests/fuzz_cubical.py` drives the Python module against the explicit complex (F_2, F_3, and Q with bad primes, with absent cells) and against CubicalRipser (F_2). It uses value distributions built for ties: few integer levels, quantised smooth fields, step functions, ±0, extreme magnitudes, plus degenerate shapes.
 
@@ -665,7 +702,7 @@ The current tree passes all of them.
 ## Limitations and roadmap
 
 * Čech and alpha persistence: H0–H3 (H0–H2 in R³). On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius, where the enumeration of critical cells is expensive (500 points on a 2-sphere in R^10 through H2: about 2.5 minutes).
-* Representative cycles (`--cycles`) are not shortened, and there are none yet for cubical grids, Čech/alpha, or Laurent coefficients. They turn off the splitting of Rips inputs into components and the cancellation of unit pairs, and over Q they need the proved mode.
+* Representative cycles and cocycles (`--cycles`, `--cocycles`) are not shortened, and there are none yet for cubical grids, Čech/alpha, or Laurent coefficients. They turn off the splitting of Rips inputs into components and the cancellation of unit pairs, and over Q they need the proved mode.
 * Dense Rips inputs (distance matrices) are still n × n; point clouds and graphs go through the sparse route when it pays.
 * Classifying many candidate primes dominates on torsion-heavy inputs. On explicit complexes the small candidates are settled in batches by Howell sweeps when that is cheaper (2.2–6× faster on the benchmarks above). Candidates of at least 2^63 are still one run each, and implicit Rips and cubical inputs still rerun every candidate.
 * Laurent coefficients cover Q(t), Q[t, t^-1], its residue fields and F_p(t), F_p[t, t^-1], not Z[t, t^-1] itself; images over Q[t, t^-1] are not computed yet. Finite twisted coefficients (Z[t]/(t^n − 1), for Milnor fibres) are planned.

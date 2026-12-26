@@ -428,3 +428,58 @@ computed over Q in exact arithmetic, and only those the requested bars need.
 
 *Checks.* `tests/test_cycles.py` tests the statement of Proposition 5 itself, at every filtration value, on complexes
 built by brute force in Python, over Q, F_p and mod non-candidate primes. It uses no cell order, pairing or pivot.
+
+## 9. Representative cocycles
+
+`--cocycles` / `cocycles=True` adds one cochain per bar. Keep the total order and the reduction R = D V of §8.
+
+**Proposition 7.** Let (s, t) be a pair in degree k, or s an unpaired creating cell (then t = ∞). There is exactly one
+k-cochain c_s that
+
+1. is 1 on s, and is supported on s and on cells s' > s that are paired with some t' < t;
+2. vanishes on R_{t'} for every t' < t.
+
+It vanishes on every cell before s, it is a cocycle on K_u as long as t is not in K_u, and it is not one on K_u once t is.
+For every u, the c_s of the bars alive at u restrict to a basis of H^k(K_u).
+
+*Proof.* Go through the k-cells in increasing order. On cells before s, and on cells not allowed in (1), the value is 0. An
+allowed cell s' is the latest cell of R_{t'}, so (2) gives its value from earlier ones. The remaining conditions concern
+R_{t'} with s' < s, supported on cells before s, and hold. So c_s exists and is unique.
+
+K_u is an initial segment of the order, and the R_{t'} with t' in K_u span B_k(K_u). If t is not in K_u these t' all precede t,
+so c_s vanishes on B_k(K_u): it is a cocycle there. If t is in K_u, then c_s(R_t) is the coefficient of s in R_t, which is not 0.
+
+Finally let z_s be the cycles of Proposition 5. For bars s, s' alive at u, c_s(z_{s'}) is 0 if s' < s, since z_{s'} is then
+supported before s, and is not 0 if s' = s. The matrix is triangular with a non-zero diagonal. The z_{s'} are a basis of
+H_k(K_u), so the c_s are a basis of its dual. ∎
+
+**Two ways to get it for free.**
+
+* *From the reduction of coboundaries.* Its column for s, processed from late cells to early ones, is a chain of s and of
+  cells s' whose pivots t' come before t, and its coboundary has earliest cell t. So it satisfies (1) and (2): it is c_s.
+* *From the H1 engine.* The engine keeps a linear map ρ from 1-chains to the span of the live creating edges: ρ(e) = 0 for an edge
+  that joins two components, ρ(e) = e when e closes a cycle, and each triangle kills the latest edge g in ρ(∂ triangle) by
+  subtracting a multiple. So ρ vanishes on every boundary so far, and ρ(e) only involves edges up to e. The coefficient of g in ρ(e),
+  read just before g dies, is 1 for e = g, is 0 for every other edge still alive or joining components, and vanishes on every
+  earlier boundary: it is c_g(e).
+
+**Proposition 8.** Over Q, scaled to primitive integer vectors, the c_s read mod p represent the F_p bars, for every prime p that
+divides no numerator or denominator of a pivot value.
+
+*Proof.* As for Proposition 6: the reduced matrices are p-integral with the same pairs mod p, and the latest coefficients used to solve
+for the values of c_s are p-units, so c_s is p-integral with c_s(s) = 1. ∎
+
+**Remarks.**
+
+* *Circular coordinates.* An integer 1-cocycle on K_u is a map from K_u to the circle. The usual route computes over F_p
+  and lifts the values to integers, which can fail to give a cocycle. Over Q the integers come directly.
+* *The order inside a level matters little.* Suppose the edges of a Rips filtration have distinct lengths and no other bar of degree 1 dies
+  with that of s. Then on edges shorter than the death c_s does not depend on the order of the triangles, because the edges that
+  die before are the same. So there it is also the cochain that Ripser returns (`tests/test_ripser_compat.py` checks this).
+* *No edge collapse.* The collapsed filtration K' is contained in K. A cycle of K' is one of K, but a cocycle on K' need not
+  extend by zero to one of K. With `--cocycles` the collapse is off.
+* *The certificate must come from the same order.* Over Q, for maxdim ≥ 2, the certified run orders the cells of a level by cones, unlike the
+  H1 engine. The barcode is the same but the pivot values, hence the candidates, may not be. The H1 shortcut is then not used.
+
+*Checks.* `tests/test_cycles.py` tests the last two statements of Proposition 7 themselves, on brute-force complexes, over Q, over F_p and mod
+non-candidate primes. On large complexes it samples the filtration values.

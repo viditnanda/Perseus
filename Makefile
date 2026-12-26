@@ -55,13 +55,17 @@ test-rips-components: tests/t_rips_components.cpp $(HDR)
 test-cycles: perseus
 	PERSEUS=$(CURDIR)/perseus python3 tests/test_cycles.py
 
+# the drop-in for ripser.py against ripser.py (needs the Python module, ripser, scipy, scikit-learn)
+test-ripser:
+	python3 tests/test_ripser_compat.py
+
 # finite solvable groups: Anick resolution, integral homology, mod-p cohomology rings (closed forms, Kunneth,
 # universal coefficients, HAP and Green-King ground truth)
 test-pcgroup: tests/t_pcgroup.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -Wall $(INC) tests/t_pcgroup.cpp -o t_pcgroup
 	./t_pcgroup
 
-.PHONY: examples test-cycles
+.PHONY: examples test-cycles test-ripser
 # every example in examples/ (command line and Python; the Python module must be importable)
 examples: perseus
 	PERSEUS=$(CURDIR)/perseus sh examples/run_all.sh
