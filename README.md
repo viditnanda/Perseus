@@ -491,7 +491,23 @@ The torus row is the long-bar case: the lazy engine passes its budget and the ex
 | noisy sphere, 500 points, R⁵ | H≤2 | 0.45 s | 0.46 s | 12.46 s | 27.5× |
 | uniform in the cube, 300 points, R¹⁰ | H≤2 | 4.10 s | 4.15 s | 5.14 s | 1.3× |
 
-In R³ Perseus uses its Delaunay engine, not the edge engine. The margin is least where points nearly fill a high-dimensional space with noise (the torus in R¹⁰⁰). Not measured: more than one thread. Veločech can also spread its distance computations over threads; the edge engine does not use them yet.
+In R³ Perseus uses its Delaunay engine, not the edge engine. The margin is least where points nearly fill a high-dimensional space with noise (the torus in R¹⁰⁰).
+
+With two threads each (`BENCH_THREADS=2`, all cores of this machine; Veločech uses them for the distances, the edge engine also for planning the visits), H≤1, 26 Dec 2026:
+
+| input | Perseus, Q proved | Veločech (F_2) | ratio |
+|---|---|---|---|
+| uniform in the cube, 2,000 points, R¹⁰ | 0.89 s | 1.88 s | 2.1× |
+| noisy sphere, 2,000 points, R¹⁰ | 1.58 s | 4.60 s | 2.9× |
+| noisy flat 2-torus, 2,000 points, R¹⁰ | 0.44 s | 1.33 s | 3.0× |
+| uniform in the cube, 1,000 points, R²⁰ | 1.33 s | 4.33 s | 3.3× |
+| uniform in the cube, 3,000 points, R⁶ | 0.49 s | 1.70 s | 3.5× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | 2.60 s | 5.59 s | 2.2× |
+| noisy flat 2-torus, 5,000 points, R¹⁰ | 4.16 s | 13.80 s | 3.3× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | 2.24 s | 6.51 s | 2.9× |
+| uniform in the cube, 5,000 points, R¹⁰ | 5.17 s | 13.60 s | 2.6× |
+
+The reductions themselves run in order, so the gain from a second thread is 1.1–1.7×. More than two threads were not measured.
 
 ### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
 

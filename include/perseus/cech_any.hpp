@@ -40,6 +40,7 @@ struct ChooseOptions {
     std::string engine = "auto";          // auto | plane | edges | delaunay | lazy | explicit
     std::string coeff = "Q";              // what the caller will compute: "Q", or a prime
     std::vector<uint64_t> fp;             // further prime fields the caller reports
+    int threads = 0;                      // edges: 0 = all cores
     CertifyOptions cert;                  // how the caller certifies over Q (explicit route: the threshold check)
     double max_matrix = 6e9;              // edges: bytes the distance matrix and its companions may take
     size_t max_cells = 8000000;           // Delaunay route: give up beyond this many simplices (memory)
@@ -186,7 +187,7 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     const bool flat = d >= 2 && flatness(x, d) <= 1e-12;
     if (e == "edges" || (e == "auto" && maxdim <= 1 && (d >= 5 || (d == 4 && n <= 6000) || flat) && cech_h1::Engine::bytes_needed(n) <= opt.max_matrix)) {
         try {
-            Choice ch; ch.engine = "edges"; ch.reason = "H0 and H1"; cech_h1::Engine h;
+            Choice ch; ch.engine = "edges"; ch.reason = "H0 and H1"; cech_h1::Engine h(4, opt.threads > 0 ? opt.threads : (int)std::max(1u, std::thread::hardware_concurrency()));
             ch.complex = h.run(x, d, value);
             ch.stats.dim = d; ch.stats.input_points = h.st.points; ch.stats.duplicates = h.st.duplicates; ch.stats.columns = h.st.reduced;
             ch.stats.critical[0] = h.st.points - h.st.duplicates; ch.stats.critical[1] = h.st.critical_edges; ch.stats.critical[2] = h.st.relations + h.st.extra;

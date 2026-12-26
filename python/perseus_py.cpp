@@ -296,7 +296,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
     int md = cechd::relevant_degree(maxdim, D, (size_t)points.shape(0));
     cechd::Scale sc = cech3::parse_scale(scale);
     cechd::ChooseOptions co; co.engine = engine; co.coeff = o.coeff; co.fp = o.fp;
-    co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
+    co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency()); co.threads = o.threads;
     cechd::Choice ch; bool gave_up = false;
     { py::gil_scoped_release nogil; ch = cechd::choose(X, D, md, sc, co); if (ch.lazy && (integral || !image.is_none() || o.torsion)) ch = cechd::explicit_certified(X, D, md, sc, co, std::sqrt(ch.lazy->max_critical_r2())); }
     auto info_of = [&](const cechd::Choice& c) {
