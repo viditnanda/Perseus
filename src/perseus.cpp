@@ -80,7 +80,8 @@ static const char* USAGE =
 "  --threads n      threads for 3D and 4D cubical grids, Cech H0-H1 (edges), prime classification and\n"
 "                   independent Rips components (default: all cores)\n"
 "  --collapse c     Rips/flag: auto | on | full | off   iterated edge collapse (Boissonnat-Pritam,\n"
-"                   Glisse-Pritam); auto = on for maxdim >= 2 when it removes enough edges\n"
+"                   Glisse-Pritam); auto = for maxdim >= 2, once the run\n"
+"                   without it proves expensive, and if it removes enough edges\n"
 "  --engine e       Rips/flag: auto | implicit (n x n tables) | lists (the same engine on neighbour\n"
 "                   lists; auto picks it for average degree <= n/100) | sparse (build the flag complex)\n"
 "                   cubical/npy: auto | planar (2D, no periodic axes: union-finds and duality)\n"
@@ -930,10 +931,10 @@ int main(int argc, char** argv) {
             if (!fits && o.engine == "auto") return explicit_flag();
             std::vector<WEdge>().swap(E);
             if (sparse_src && !lists) R.densify();
-            // edge collapse pays for itself in degrees >= 2; for H0/H1 the active H1 engine is cheaper
+            // edge collapse can pay in degrees >= 2; with --collapse auto the engine decides during its first run
             // (a cocycle on the collapsed complex is not one on the complex itself: no collapse for cocycles)
-            if (!lists) collapse_implicit_input(R, md, o.cocycles ? "off" : o.collapse, o.stats);
-            RipsBackend be(R, md); be.keep_zero_length = o.zero;
+            if (!lists && o.collapse != "auto") collapse_implicit_input(R, md, o.cocycles ? "off" : o.collapse, o.stats);
+            RipsBackend be(R, md); be.keep_zero_length = o.zero; if (o.collapse == "auto" && !o.cocycles) be.collapse_on_demand(o.stats);
             std::vector<double>().swap(R.lower);          // the backend keeps its own edge data
             lap("rips setup");
             CycleSpec cs;

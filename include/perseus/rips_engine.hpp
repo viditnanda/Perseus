@@ -22,6 +22,8 @@
 #include <cmath>
 #include <stdexcept>
 #include <type_traits>
+#include <memory>
+#include "collapse.hpp"
 
 namespace perseus {
 
@@ -369,8 +371,29 @@ public:
         template <class V> void operator()(int, int, const V&) const {}
         template <class V> void chain(int, idx_t, int, const V&, const std::vector<int32_t>&) const {}
     };
+    // ---- edge collapse on demand ----
+    // Whether edge collapse (collapse.hpp) pays cannot be read off the input: it can cost 35 times more than the run it is meant to
+    // shorten, or save a factor of 60. So the first full run starts without it and counts its operations. At a point
+    // fixed by that count it stops and lets the collapse spend as many operations as it has spent itself; an unfinished collapse
+    // is resumed later. If the collapse finishes and removes enough edges, the run starts again on what is left, from then on for every
+    // run of this object; if it gives up, the run goes on. The clock plays no part, so the choice is reproducible.
+    void collapse_on_demand(bool stats = false) {
+        if (dmax < 2 || N < 32 || SP) return;
+        demand = std::make_shared<Demand>(); demand->stats = stats;
+        demand->next = std::max(3e6, 0.5 * N * N + 200.0 * NE);          // enough for the collapse to get through its preparations
+    }
     template <class R, class Sink = NoSink>
     BRun<Clear> run(const R& ring, int kmin, int kmax, const Clear* cleared_in, Sink&& sink = Sink()) const {
+        if (!demand) return run_plain(ring, kmin, kmax, cleared_in, sink);
+        const bool full = kmin == 0 && kmax == dmax && !cleared_in && std::is_same<typename std::decay<Sink>::type, NoSink>::value;
+        if (!full) demand.reset();
+        else try {
+            BRun<Clear> out = run_plain(ring, kmin, kmax, cleared_in, sink); demand.reset(); return out;
+        } catch (const Restart&) {}
+        return run_plain(ring, kmin, kmax, cleared_in, sink);
+    }
+    template <class R, class Sink = NoSink>
+    BRun<Clear> run_plain(const R& ring, int kmin, int kmax, const Clear* cleared_in, Sink&& sink = Sink()) const {
         BRun<Clear> out; out.kmin = kmin;
         kmax = std::min(kmax, dmax);
         out.bars.assign(kmax + 1, {}); out.clear_out.assign(kmax + 1, {});
@@ -482,6 +505,31 @@ private:
         return -1;
     }
 
+    struct Restart {};
+    struct Demand { double work = 0, next = 0, share = 1; bool stats = false; std::unique_ptr<EdgeCollapse> collapse; };
+    mutable std::shared_ptr<Demand> demand;                      // only until the first full run is over
+    void spend(double ops) const { if (demand && (demand->work += ops) >= demand->next) try_collapse(); }
+    void try_collapse() const {
+        Demand& d = *demand;
+        if (!d.collapse) {
+            RipsInput R; R.n = N; R.threshold = std::numeric_limits<double>::infinity(); R.lower.assign((size_t)N * (N - 1) / 2, R.threshold);
+            for (size_t r = 0; r < NE; ++r) R.lower[edge_index(EA[r], EB[r])] = EDIAM[r];
+            d.collapse.reset(new EdgeCollapse(R, 32, 0.02, 0.10));
+        }
+        if (!d.collapse->run(d.share * d.work)) { d.next = 1.25 * d.work; return; }
+        const CollapseStats& st = d.collapse->st; const bool used = st.used;
+        RipsInput S = d.collapse->result();
+        if (d.stats && used) fprintf(stderr, "  [edge collapse: %zu -> %zu edges (%zu shifted), %d passes, after %.0fM operations of the run without]\n", st.edges_before, st.edges_after, st.shifted, st.passes, d.work / 1e6);
+        else if (d.stats) fprintf(stderr, "  [edge collapse not worth it here, given up]\n");
+        if (!used) { demand.reset(); return; }
+        S.vertex_birth = VB; S.threshold = std::numeric_limits<double>::infinity();
+        RipsBackend next(S, dmax); next.keep_zero_length = keep_zero_length; next.use_h1_engine = use_h1_engine; next.pairs = pairs;
+        // the object is never const itself: every caller builds it, and other threads only see it after the first run
+        RipsBackend& self = const_cast<RipsBackend&>(*this); self = std::move(next);
+        if (pairs) { *pairs = RipsPairs(); self.start_pairs(*pairs); }
+        throw Restart();
+    }
+
     template <class T> struct Ent { uint64_t lk; idx_t idx; T c; };
     template <class T> struct HeapCmp {
         bool operator()(const Ent<T>& a, const Ent<T>& b) const { return a.lk != b.lk ? a.lk > b.lk : a.idx > b.idx; }
@@ -546,9 +594,10 @@ private:
     double stream_cells(int k, F&& emit) const {
         if (SP) return stream_sparse(k, emit);
         std::vector<W> G((size_t)N * WORDS, 0), cand((size_t)(k + 2) * WORDS), full((size_t)(k + 2) * WORDS);
-        std::vector<int32_t> cur; double count = 0;
+        std::vector<int32_t> cur; double count = 0, paid = 0; const double CELL = 6 + 0.6 * WORDS;      // roughly nanoseconds, as in collapse.hpp
         auto lowest = [&](const W* f, const W* g) { for (int t = 0; t < WORDS; ++t) if (const W x = f[t] & g[t]) return t * 64 + __builtin_ctzll(x); return -1; };
         for (size_t r = 0; r < NE; ++r) {
+            spend(6 + CELL * (count - paid)); paid = count;
             const int a = EA[r], b = EB[r];
             const W* Ga = &G[(size_t)a * WORDS]; const W* Gb = &G[(size_t)b * WORDS];
             if (APEX[r] < 0) {
@@ -645,6 +694,7 @@ private:
         auto pm = [&](int s) { return s ? MONE : ONE; };
         int mk = k + 1;
         std::vector<std::pair<idx_t, T>> wv; std::vector<int32_t> wverts, order;      // a chain, and the vertices of its cells
+        const double SCAN = 100 + 0.3 * N * mk, HIT = 45;                   // see spend()
         const int64_t first_width = std::max<int64_t>(8, (int64_t)NE / 128);
         struct Col { uint32_t lvl; idx_t idx; };
         std::vector<Col> cols;
@@ -678,17 +728,17 @@ private:
             }
             // The working column, by levels: its entries only ever move up, so the coboundary of the chain wv is generated
             // for one window [lo, hi) of levels at a time, and most of it, beyond the pivot, never.
-            Heap h; wv.clear(); wverts.clear();
+            Heap h; wv.clear(); wverts.clear(); size_t scans = 0, hits = 0;
             int32_t lo = (int32_t)cols[j].lvl, hi = lo; int64_t width = first_width;
             auto add_cell = [&](const int32_t* v, idx_t cidx, T fac) {
                 const uint32_t L = level_of(v, mk);
                 wv.push_back({cidx, fac}); wverts.insert(wverts.end(), v, v + mk);
-                push_cobd(ring, v, mk, L, fac, lo, hi, h);
+                const size_t before = h.size(); push_cobd(ring, v, mk, L, fac, lo, hi, h); ++scans; hits += h.size() - before;
             };
             add_cell(cv, cols[j].idx, ONE);
             E piv; bool found = false;
             while (true) {
-                found = false;
+                found = false; spend(60 + SCAN * scans + HIT * hits); scans = hits = 0;
                 while (!h.empty()) {
                     E t = h.top(); h.pop();
                     T c = t.c;
@@ -698,7 +748,7 @@ private:
                 if (!found) {                                          // the next window
                     if (hi >= (int32_t)NE) break;
                     merge_chain(ring, mk, wv, wverts, order);
-                    lo = hi; hi = (int32_t)std::min<int64_t>((int64_t)NE, (int64_t)hi + width); width *= 2;
+                    lo = hi; hi = (int32_t)std::min<int64_t>((int64_t)NE, (int64_t)hi + width); width *= 2; scans += wv.size(); hits += wv.size();
                     for (size_t i = 0; i < wv.size(); ++i) { const int32_t* v = &wverts[i * mk]; push_cobd(ring, v, mk, level_of(v, mk), wv[i].second, lo, hi, h); }
                     continue;
                 }

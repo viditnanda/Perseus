@@ -153,7 +153,7 @@ Kahle, Lutz, Newman, Parsons, *Cohen–Lenstra heuristics for torsion in homolog
 
 *Relation to prior work.* This is a lazy, single-pass realisation of Boissonnat–Pritam edge collapse inside a Ripser-style reduction. It needs no rewriting of the graph and no iteration. The freedom to reorder within a level is Glisse–Pritam's "swap". Iterated collapse, using "shift" and "trim", removes strictly more edges.
 
-*Interaction with collapse.* Shifting a dominated edge moves it to a time where, by construction, it is no longer dominated, so shifting removes cone levels. When a collapse shifts many edges but removes few (sphere: 13,177 shifted, 189 removed), the reduction gets *slower* (0.60 s against 0.34 s). Perseus 6 therefore keeps a collapse only if its first pass removes at least 10% of the edges, and abandons it early (after 10% or a third of the first pass) if the removal rate is far below that. Collapse is used only for maxdim ≥ 2; for H1 the active engine (1.10) is cheaper than collapsing.
+*Interaction with collapse.* Shifting a dominated edge moves it to a time where, by construction, it is no longer dominated, so shifting removes cone levels. When a collapse shifts many edges but removes few (sphere: 13,177 shifted, 189 removed), the reduction gets *slower* (0.60 s against 0.34 s). Perseus 6 therefore keeps a collapse only if its first pass removes at least 10% of the edges, and abandons it early (after 10% or a third of the first pass) if the removal rate is far below that. Whether to try at all is decided during the run (4.4). Collapse is used only for maxdim ≥ 2; for H1 the active engine (1.10) is cheaper than collapsing.
 
 *Measured against GUDHI edge collapse followed by Ripser* (`bench/vs_collapse.py`, F_2, identical barcodes):
 
@@ -182,6 +182,24 @@ The output is the Q barcode, a complete description of the bad primes (explicitl
 **4.3 Reduction direction (`explicit_engine.hpp`).** Explicit complexes support backward cohomology, forward cohomology (1.5) and homology. A cheap rule picks between the first two: forward when a degree with many top cells sits over a degree whose cells arrive in a few large batches. Engineering, not theory.
 
 **4.4 Fast iterated edge collapse.** This is engineering on Glisse–Pritam's algorithm (1.9): bitset common neighbourhoods and the "already covered" trim test. Together with the keep-only-if-it-removes rule above, this is why the combination beats both edge collapse followed by Ripser and our engine without collapse.
+
+*Collapse on demand.* Part of what collapse offers, the cone levels, the engine has for free (an edge is dominated when it enters iff its level is a cone, 4.1). What remains to be gained cannot be read off the input. On 799 inputs (`bench/collapse_choice`: synthetic shapes, noise, graphs, correlations, real data; H≤2 to H≤7, full and cut off) no fixed rule was safe: collapsing up front, the old default, cost up to 36 times the better choice, and never collapsing up to 59 times. So the first run starts without collapse and counts its operations, in units of roughly a nanosecond. At a point fixed by the count it stops and lets the collapse spend as many operations as the run has spent, and so on in turn; the collapse is resumable, so nothing is done twice. If the collapse finishes and has removed enough edges, the run starts again on the result; if it gives up, the run goes on where it was. This is the ski-rental argument: when not collapsing is better the total is at most about twice the better choice, and otherwise at most about twice the collapse plus the run after it, up to the accuracy of the operation counts. The clock is never read, so the same input gives the same certificate each time. Measured (F_2, seconds in total, and the ratio to the better choice of each input):
+
+| 742 mixed inputs | total | geometric mean | worst |
+|---|---|---|---|
+| better choice each time | 10.7 | 1 | 1 |
+| never | 11.0 | 1.03 | 5.3 |
+| up front (default before) | 18.3 | 1.50 | 36 |
+| on demand | 13.0 | 1.11 | 3.4 |
+
+| 57 inputs picked to be hard for "never" | total | geometric mean | worst |
+|---|---|---|---|
+| better choice each time | 17.0 | 1 | 1 |
+| never | 32.5 | 1.81 | 59 |
+| up front (default before) | 39.6 | 1.38 | 9.8 |
+| on demand | 26.0 | 1.63 | 4.6 |
+
+The operation counts were calibrated on a sample of the same inputs. Not used with cocycles (no collapse at all), on neighbour lists, or for the components of a disconnected graph, which are still collapsed up front.
 
 **4.5 Multi-modular lanes throughout.** Every engine is templated on a coefficient ring: F_2 as bytes, F_p, or Q as K Montgomery lanes. The certificate layer is generic over backends. Engineering.
 
@@ -253,7 +271,7 @@ Both leave the pairs, columns and pivot values as they were. Compared with the p
 
 *Vertex births.* A simplex of positive dimension enters with its last edge, so births only matter in degree 0: before its birth a vertex is an isolated point to every other degree.
 
-*Edge collapse.* It was tuned for the slower engine. On full Rips filtrations through H2 it now costs more than it saves (up to 600 points tried); it still pays in high degree and on large thresholded inputs. `collapse="auto"` is unchanged; `perseus.compat` turns it off in the first case.
+*Edge collapse.* It was tuned for the slower engine, and with this one it often costs more than it saves; see 4.4 for how the choice is made now.
 
 **4.13 H0 and H1 by a sweep over the edges (`cech_h1.hpp`).** The plan is Veločech's (1.26); no code is shared. What is different:
 * *Sweep.* Each edge has a value below which no critical triangle contains it: its length if it is uncrowded, and otherwise the largest circle through its ends and a nearby point inside its ball, which is usually far longer. Edges are visited in the order of these values. A visit looks at cofaces up to 4/3 of the position of the sweep; an edge still nonzero there is parked and returns when the sweep reaches that limit, by which time it has usually died. A long bar therefore costs no long search, and most crowded edges are never visited.

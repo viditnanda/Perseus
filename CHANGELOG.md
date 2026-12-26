@@ -19,6 +19,9 @@
 
 * Coboundaries are generated window by window, and apparent pairs are recognised during the enumeration (`docs/TECHNIQUES.md` §4.12). Same output;
   140 random points through H2 take 4.0 s and 37 MB instead of 35.6 s and 877 MB.
+* **Edge collapse on demand:** `--collapse auto` no longer collapses first. The run starts without, and tries the collapse only once it has
+  itself become expensive. On 742 mixed inputs the worst case went from 36 to 3.4 times the better choice, and the total time from 18.3
+  to 13.0 s (`docs/TECHNIQUES.md` §4.4). `on`, `off` and `full` are unchanged. The stats line now appears only when a collapse was tried.
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 

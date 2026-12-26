@@ -20,3 +20,5 @@ output_*.txt
 /t_cubes
 t_cech_h1
 /t_cech_plane
+/t_collapse_demand
+/t_rips_components
