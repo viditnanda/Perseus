@@ -22,6 +22,13 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Faster Čech in high dimension from H2 up
+
+* The critical simplices are found by a vectorised enumeration over the distance matrix, on all cores (`include/perseus/cech_dense.hpp`,
+  `docs/TECHNIQUES.md` §4.16). Same cells, same barcodes. Long bars in H2 and H3 from R⁷ up, the slow case so far, gain most.
+* `auto` leaves the lazy engine as soon as one column shows a long bar, and in R⁶ it takes the lazy engine instead of the triangulation
+  on up to a few thousand points.
+
 ### Representative cycles for Čech and alpha (new)
 
 * **`--cycles`** and `cycles=` with `--filtration cech|alpha` / `perseus.cech`: chains of simplices on the input points, in every degree
