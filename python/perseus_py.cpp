@@ -293,7 +293,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
                                const std::string& engine, bool integral, py::object image, const SolveOpts& o) {
     const int D = (int)points.shape(1);
     std::vector<double> X(points.data(), points.data() + points.size());
-    int md = std::max(0, std::min({maxdim, D - 1, 3}));
+    int md = cechd::relevant_degree(maxdim, D, (size_t)points.shape(0));
     cechd::Scale sc = cech3::parse_scale(scale);
     cechd::ChooseOptions co; co.engine = engine; co.coeff = o.coeff; co.fp = o.fp;
     co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
@@ -306,7 +306,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
         info["engine"] = c.engine; info["reason"] = c.reason; info["lazy_gave_up"] = gave_up;
         if (c.engine == "explicit") { info["threshold"] = c.threshold; info["rounds"] = c.rounds; }
         if (c.engine == "delaunay") info["delaunay_simplices"] = s.delaunay_simplices;
-        py::list cc; for (int k = 0; k <= std::min(4, md + 1); ++k) cc.append(s.critical[k]); info["critical_cells"] = py::tuple(cc);
+        py::list cc; for (int k = 0; k <= std::min(cechd::MAXV - 1, md + 1); ++k) cc.append(s.critical[k]); info["critical_cells"] = py::tuple(cc);
         return info;
     };
     py::dict res;
@@ -329,7 +329,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
 static py::dict solve_cech(py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, const std::string& scale,
                            bool integral, py::object image, const SolveOpts& o, const std::string& engine = "auto") {
     if (points.ndim() != 2 || points.shape(1) < 1) throw std::invalid_argument("cech: points must be an (n, d) array");
-    if (engine != "auto" && engine != "delaunay" && engine != "lazy" && engine != "explicit") throw std::invalid_argument("cech: engine must be 'auto', 'delaunay', 'lazy' or 'explicit'");
+    if (engine != "auto" && engine != "edges" && engine != "delaunay" && engine != "lazy" && engine != "explicit") throw std::invalid_argument("cech: engine must be 'auto', 'edges', 'delaunay', 'lazy' or 'explicit'");
     if (points.shape(1) != 3 || (engine != "auto" && engine != "delaunay")) return solve_cech_any(points, maxdim, scale, engine, integral, image, o);
     std::vector<double> xyz(points.data(), points.data() + points.size());
     int md = std::max(0, std::min(maxdim, 2));
@@ -596,11 +596,12 @@ PYBIND11_MODULE(_perseus, m) {
        COMMON_ARGS, TORSION_ARGS, py::arg("engine") = "auto",
        "Cech persistence of a point cloud in R^d (an (n, d) array). The Cech, Delaunay-Cech and alpha filtrations have\n"
        "the same barcode, so this is also alpha persistence (perseus.alpha is the same function).\n"
-       "scale: 'radius' (default), 'squared' (r^2, GUDHI's alpha convention) or 'diameter'. maxdim <= 3 (and <= d - 1).\n"
+       "scale: 'radius' (default), 'squared' (r^2, GUDHI's alpha convention) or 'diameter'. maxdim: any degree\n"
+       "up to d - 1 (there is no homology above), at most 10.\n"
        "Computed on the discrete gradient of the Cech radius function over Z (exact predicates; no general position\n"
        "assumed), so coeff, mode, integral, image and torsion work as for any explicit complex.\n"
-       "engine: 'auto' (default), or for d != 3 'delaunay' (critical faces of the Delaunay triangulation; d <= 5, and\n"
-       "d = 6 for maxdim >= 2, under auto), 'lazy' (lazy cohomology, for high dimension) or 'explicit' (the Morse\n"
+       "engine: 'auto' (default), 'edges' (H0 and H1 only; under auto for d >= 5, and d = 4 up to 6000 points), 'delaunay'\n"
+       "(critical faces of the Delaunay triangulation; under auto for d <= 5, d = 6 for maxdim >= 2, and maxdim > 3), 'lazy' (lazy cohomology, for high dimension) or 'explicit' (the Morse\n"
        "complex below a certified threshold). r['cech'] reports the engine, the critical cells and the timings.");
 
     m.def("cells", [](std::vector<std::tuple<int, double, std::vector<std::pair<int32_t, int64_t>>>> cells, int maxdim, bool zero_length,

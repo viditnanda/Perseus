@@ -67,11 +67,12 @@ static const char* USAGE =
 "  --threshold r    Rips/flag: ignore edges longer than r (default: enclosing radius)\n"
 "  --filtration f   points: rips (default) | cech | alpha. cech and alpha have the same barcode (the\n"
 "                   Delaunay-Cech complex is homotopy equivalent at every radius); points in any R^d;\n"
-"                   maxdim defaults to 2 (at most 3). Exact predicates, no general position assumed; the\n"
+"                   maxdim defaults to 2; any degree up to d - 1 can be asked for (at most 10). Exact\n"
+"                   predicates, no general position assumed; the\n"
 "                   filtration is reduced by its discrete gradient, so --coeff, --mode, --integral and --torsion\n"
 "                   all apply. Engines (--engine): R^3 has its own; elsewhere auto chooses between\n"
-"                   delaunay (d <= 5, and d = 6 for maxdim >= 2), lazy (high dimension) and explicit (a\n"
-"                   certified threshold), see TECHNIQUES.md\n"
+"                   edges (maxdim <= 1), delaunay (d <= 5, d = 6 for maxdim >= 2, and degrees above 3), lazy\n"
+"                   (high dimension) and explicit (a certified threshold), see TECHNIQUES.md\n"
 "  --scale s        cech/alpha values: radius (default) | squared (r^2, GUDHI's alpha convention) | diameter\n"
 "  --periodic a,b   cubical/npy: periodic axes (0-based)\n"
 "  --no-classify    Q mode: list candidate primes but do not rerun to classify them\n"
@@ -533,14 +534,14 @@ int main(int argc, char** argv) {
             return o.periodic.empty() ? std::vector<bool>() : p;
         };
         if (f == "points" && o.filtration != "rips") {
-            // Cech / alpha filtration of points in R^3, as its Morse complex over Z (cech3.hpp)
+            // Cech / alpha filtration of points; in R^3 as its Morse complex over Z (cech3.hpp)
             RipsInput P = read_points(is);
             if (o.maxdim < 0) o.maxdim = 2;
-            if (o.engine != "auto" && o.engine != "delaunay" && o.engine != "lazy" && o.engine != "explicit") { fprintf(stderr, "--engine with --filtration %s: auto, delaunay, lazy or explicit\n", o.filtration.c_str()); return 1; }
-            if (P.n > 0 && P.pdim != 3) {
+            if (o.engine != "auto" && o.engine != "edges" && o.engine != "delaunay" && o.engine != "lazy" && o.engine != "explicit") { fprintf(stderr, "--engine with --filtration %s: auto, edges, delaunay, lazy or explicit\n", o.filtration.c_str()); return 1; }
+            if (P.n > 0 && (P.pdim != 3 || (o.engine != "auto" && o.engine != "delaunay"))) {
                 // R^d (cech_any.hpp): the Delaunay route, the lazy engine, or the explicit Morse complex at a certified threshold
                 const int D = P.pdim; const cechd::Scale sc = cech3::parse_scale(o.scale);
-                o.maxdim = std::max(0, std::min({o.maxdim, D - 1, 3}));
+                o.maxdim = cechd::relevant_degree(o.maxdim, D, P.pts.size() / D);
                 cechd::ChooseOptions co; co.engine = o.engine; co.coeff = o.coeff.empty() ? "Q" : o.coeff; co.fp = o.fp;
                 co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads;
                 auto tc0 = std::chrono::steady_clock::now();
@@ -550,7 +551,7 @@ int main(int argc, char** argv) {
                     fprintf(stderr, "  [cech in R^%d: %zu points (%zu duplicates removed); engine %s (%s)%s", D, s.input_points, s.duplicates, ch.engine.c_str(), ch.reason.c_str(), extra);
                     if (ch.engine == "explicit") fprintf(stderr, "; threshold %.6g after %d round%s", ch.threshold, ch.rounds, ch.rounds == 1 ? "" : "s");
                     if (ch.engine == "delaunay") fprintf(stderr, "; %zu Delaunay simplices, triangulate %.3f s", s.delaunay_simplices, s.t_triangulate);
-                    fprintf(stderr, "; critical cells"); for (int k = 0; k <= std::min(4, o.maxdim + 1); ++k) fprintf(stderr, " %zu", s.critical[k]);
+                    fprintf(stderr, "; critical cells"); for (int k = 0; k <= std::min(cechd::MAXV - 1, o.maxdim + 1); ++k) fprintf(stderr, " %zu", s.critical[k]);
                     fprintf(stderr, "; %.3f s]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - tc0).count());
                 };
                 cechd::Choice ch = cechd::choose(P.pts, D, o.maxdim, sc, co);
