@@ -183,23 +183,21 @@ The output is the Q barcode, a complete description of the bad primes (explicitl
 
 **4.4 Fast iterated edge collapse.** This is engineering on Glisse–Pritam's algorithm (1.9): bitset common neighbourhoods and the "already covered" trim test. Together with the keep-only-if-it-removes rule above, this is why the combination beats both edge collapse followed by Ripser and our engine without collapse.
 
-*Collapse on demand.* Part of what collapse offers, the cone levels, the engine has for free (an edge is dominated when it enters iff its level is a cone, 4.1). What remains to be gained cannot be read off the input. On 799 inputs (`bench/collapse_choice`: synthetic shapes, noise, graphs, correlations, real data; H≤2 to H≤7, full and cut off) no fixed rule was safe: collapsing up front, the old default, cost up to 36 times the better choice, and never collapsing up to 59 times. So the first run starts without collapse and counts its operations, in units of roughly a nanosecond. At a point fixed by the count it stops and lets the collapse spend as many operations as the run has spent, and so on in turn; the collapse is resumable, so nothing is done twice. If the collapse finishes and has removed enough edges, the run starts again on the result; if it gives up, the run goes on where it was. This is the ski-rental argument: when not collapsing is better the total is at most about twice the better choice, and otherwise at most about twice the collapse plus the run after it, up to the accuracy of the operation counts. The clock is never read, so the same input gives the same certificate each time. Measured (F_2, seconds in total, and the ratio to the better choice of each input):
+*Whether to collapse.* Part of what collapse offers, the cone levels, the engine has for free (an edge is dominated when it enters iff its level is a cone, 4.1). Only the rest can pay, and neither fixed choice is safe: on 1,093 timed inputs (`bench/collapse_choice`: synthetic shapes, noise, graphs, correlations, real data; H≤2 to H≤7, full and cut off) collapsing up front, the old default, cost up to 36 times the better choice, and never collapsing up to 59 times. Without collapse a run gets expensive in two ways.
 
-| 742 mixed inputs | total | geometric mean | worst |
-|---|---|---|---|
-| better choice each time | 10.7 | 1 | 1 |
-| never | 11.0 | 1.03 | 5.3 |
-| up front (default before) | 18.3 | 1.50 | 36 |
-| on demand | 13.0 | 1.11 | 3.4 |
+1. *Many cells to list.* This shows at the outset. Let ρ be the sum of C(m, k−1) over the levels that are not cones, m being the number of common earlier neighbours of the level's edge and k the top degree, divided by the number of edges times (1 + the mean number of common neighbours of an edge, from 256 edges). The numerator bounds the cells to be listed, the denominator follows the work of a collapse. If ρ > 3, the collapse goes first; when it turns out useless it has cost little compared with the run.
+2. *Long bars*, whose columns fill up. No count we tried shows them: for delay embeddings ρ is small. So otherwise the run starts without collapse and counts its operations, in units of roughly a nanosecond. Only when it has spent 3 times the predicted cost of a collapse, 19·E^0.47·(1 + non-cone levels)^0.91·(1 + mean common neighbours)^0.37, does it stop. It then tests 256 edges: if at most a fifth of them are dominated at birth by a vertex that dominates them ever after, it goes on without collapse for good. Else the collapse gets as many operations as the run has spent, and so on in turn (it is resumable), and if it removes enough edges the run starts again on the result.
 
-| 57 inputs picked to be hard for "never" | total | geometric mean | worst |
-|---|---|---|---|
-| better choice each time | 17.0 | 1 | 1 |
-| never | 32.5 | 1.81 | 59 |
-| up front (default before) | 39.6 | 1.38 | 9.8 |
-| on demand | 26.0 | 1.63 | 4.6 |
+The clock is never read, so the same input takes the same route and gives the same certificate. Edge density, mean and maximal degree, common neighbours, the share of cones and the share of removable edges were tried as single predictors with a threshold per degree; each says something, none avoids losses of 9 times or more on families left out of the fit. This is a heuristic: thresholds and cost formula are fitted to the 1,093 inputs. The 234 others were made after the rule was fixed, on 17 kinds of data, most of them new, and nothing was tuned on them. F_2, seconds in total, geometric mean and maximum of the ratio to the better choice, and the number of inputs more than 3 times off:
 
-The operation counts were calibrated on a sample of the same inputs. Not used with cocycles (no collapse at all), on neighbour lists, or for the components of a disconnected graph, which are still collapsed up front.
+| | fitted, 1,093: total | mean | worst | > 3× | unseen, 234: total | mean | worst | > 3× |
+|---|---|---|---|---|---|---|---|---|
+| better choice each time | 33.0 | 1 | 1 | 0 | 22.8 | 1 | 1 | 0 |
+| never | 49.5 | 1.09 | 59 | 22 | 23.5 | 1.21 | 108 | 10 |
+| up front (default before) | 65.5 | 1.46 | 36 | 66 | > 67.6 | 1.57 | > 71 | 18 |
+| rule | 42.2 | 1.10 | 5.0 | 10 | 23.3 | 1.11 | 11 | 1 |
+
+(Two runs up front were stopped after 12 s, and eight inputs on which both fixed choices ran out of time are left out.) The 11 is a run of 1 ms; among runs over 50 ms the worst is 4.5 on the fitted inputs and 2.8 on the others. What is still lost is lost on long bars: a delay embedding of 1,500 points takes 3.8 s, 9.9 s without collapse and 1.0 s with it from the start. Not used with cocycles (no collapse at all), on neighbour lists, or for the components of a disconnected graph, which are still collapsed up front.
 
 **4.5 Multi-modular lanes throughout.** Every engine is templated on a coefficient ring: F_2 as bytes, F_p, or Q as K Montgomery lanes. The certificate layer is generic over backends. Engineering.
 

@@ -931,7 +931,7 @@ int main(int argc, char** argv) {
             if (!fits && o.engine == "auto") return explicit_flag();
             std::vector<WEdge>().swap(E);
             if (sparse_src && !lists) R.densify();
-            // edge collapse can pay in degrees >= 2; with --collapse auto the engine decides during its first run
+            // edge collapse can pay in degrees >= 2; with --collapse auto the engine decides, before or during its first run
             // (a cocycle on the collapsed complex is not one on the complex itself: no collapse for cocycles)
             if (!lists && o.collapse != "auto") collapse_implicit_input(R, md, o.cocycles ? "off" : o.collapse, o.stats);
             RipsBackend be(R, md); be.keep_zero_length = o.zero; if (o.collapse == "auto" && !o.cocycles) be.collapse_on_demand(o.stats);
