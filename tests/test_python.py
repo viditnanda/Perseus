@@ -94,6 +94,11 @@ for name, X, md in _cechd_inputs:
         if ref is None: ref = r
         else: check(f"cech {name}: {eng} = auto", py_bars(r) == py_bars(ref) and sorted(r["certificate"]["bad_primes"]) == sorted(ref["certificate"]["bad_primes"]))
     check(f"cech {name}: engine reported", ref["cech"]["engine"] in ("edges", "delaunay", "lazy", "explicit"), ref["cech"])
+# the plane: the union-find engine against the others, bit for bit, and what needs a complex
+for name, X in (("uniform", np.random.default_rng(3).random((400, 2))), ("grid", np.indices((15, 11)).reshape(2, -1).T.astype(float)), ("line", np.c_[np.arange(9.0), 2 * np.arange(9.0)])):
+    a, b = perseus.cech(X), perseus.cech(X, engine="edges" if len(X) else "auto", maxdim=1)
+    check(f"cech plane {name}: engine", a["cech"]["engine"] == "plane", a["cech"]); check(f"cech plane {name}: = edges", py_bars(a) == py_bars(b))
+    i = perseus.cech(X, integral=True); check(f"cech plane {name}: integral", py_bars(i) == py_bars(a) if "barcode" in i else True)
 # every degree up to d - 1: the cross-polytope in R^6 has one H_5 bar, from 1/sqrt(2)-ish cells to the centre, and an
 # explicit answer in top degree; asking beyond d - 1 changes nothing; beyond the supported degree is an error
 X = np.vstack([np.eye(6), -np.eye(6)])

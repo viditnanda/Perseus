@@ -192,7 +192,7 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 
 * H1 with long bars in high dimension is settled by `cech_h1.hpp` (TECHNIQUES 4.13). H2 and H3 with long bars in d ≥ 7 are not: they still use the lazy and explicit routes of 4.10. The sweep of 4.13 (visit each cell at a lower bound for its critical cofaces, park it when it outlives the limit) should extend to them.
 * Not done yet in the edge engine: threads, and a version without the n × n matrix for more than 24,000 points.
-* The plane: GUDHI is faster than our Delaunay route in R², by about 1.2× on random points and 9× on integer grids, where the exact predicates dominate.
+* The plane has its own engine now (`cech_plane.hpp`, TECHNIQUES 4.15), faster than GUDHI on every input tried.
 * GCC scalarises 512-bit compiler vectors in a translation unit not compiled for AVX-512, even inside a function with that target, so portable GCC builds use the AVX2 kernels. Clang does not have the problem.
 
 ## Tried and measured, not adopted (do not repeat without a new idea)
