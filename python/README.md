@@ -17,7 +17,7 @@ perseus.bad_primes(r)            # the primes for which F_p gives a different ba
 Switching from ripser.py takes one line, and is faster (3 to 165 times on our 52 benchmark inputs, same diagrams):
 
 ```python
-from perseus.ripser import ripser, Rips     # instead of: from ripser import ripser, Rips
+from perseus.compat import ripser, Rips     # instead of: from ripser import ripser, Rips
 ```
 
 | function | input |

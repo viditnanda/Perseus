@@ -250,7 +250,7 @@ Both leave the pairs, columns and pivot values as they were. Compared with the p
 
 *Vertex births.* A simplex of positive dimension enters with its last edge, so births only matter in degree 0: before its birth a vertex is an isolated point to every other degree.
 
-*Edge collapse.* It was tuned for the slower engine. On full Rips filtrations through H2 it now costs more than it saves (up to 600 points tried); it still pays in high degree and on large thresholded inputs. `collapse="auto"` is unchanged; `perseus.ripser` turns it off in the first case.
+*Edge collapse.* It was tuned for the slower engine. On full Rips filtrations through H2 it now costs more than it saves (up to 600 points tried); it still pays in high degree and on large thresholded inputs. `collapse="auto"` is unchanged; `perseus.compat` turns it off in the first case.
 
 ## 5. Chain complexes over Z, simplicial sets, magnitude homology, Laurent coefficients, finite groups
 

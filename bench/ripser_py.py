@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""perseus.ripser against ripser.py, called in the same way on the same input, with and without cocycles, over F_2.
+"""perseus.compat against ripser.py, called in the same way on the same input, with and without cocycles, over F_2.
 
 Times are in-process, best over at least half a second, everything included (for points, also the distances). Diagrams are
 compared as multisets: exactly for distance matrices, to 1e-5 for points, whose distances the two programs round differently.
@@ -9,7 +9,7 @@ import json, os, sys, time, warnings
 import numpy as np
 from scipy.sparse.csgraph import shortest_path
 from ripser import ripser as other
-from perseus.ripser import ripser as ours
+from perseus.compat import ripser as ours
 warnings.simplefilter("ignore")
 rng = np.random.default_rng(2)
 

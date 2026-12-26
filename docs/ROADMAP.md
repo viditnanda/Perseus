@@ -175,9 +175,9 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 
 ## Cocycles, a drop-in for ripser.py, faster H2 (26 Dec 2026, branch `cocycles`)
 
-* Why: ripser.py has by far the most users of the Rips packages. `perseus/ripser.py` is plain Python on two private entry points (`_rips_f32`, `_flag_f32`).
+* Why: ripser.py has by far the most users of the Rips packages. `perseus/compat.py` is plain Python on two private entry points (`_rips_f32`, `_flag_f32`).
 * Rule kept: nothing ships that loses. `bench/ripser_py.py` first showed losses in H2 on noise, and a separate race on sparse matrices and vertex births a 40× loss. Hence the windowed coboundaries and neighbour lists (`docs/TECHNIQUES.md` §4.11). Race sparse input too after any change to the routing.
-* **Traps:** a cocycle on an edge-collapsed complex is not one on the complex, so no collapse with cocycles. Over Q with maxdim ≥ 2 the H1 engine orders cells differently from the certified run, so its cocycles are not covered by the candidates (`docs/CERTIFICATE.md` §9). `perseus.ripser` must keep rounding to float32: doubles split ties and add tiny bars ripser.py does not have.
+* **Traps:** a cocycle on an edge-collapsed complex is not one on the complex, so no collapse with cocycles. Over Q with maxdim ≥ 2 the H1 engine orders cells differently from the certified run, so its cocycles are not covered by the candidates (`docs/CERTIFICATE.md` §9). `perseus.compat` must keep rounding to float32: doubles split ties and add tiny bars ripser.py does not have.
 * **Mutation check:** 11 changes to the new H2 code against the old engine as oracle, on barcodes, pairs, column counts and exact pivots: the 8 harmful ones were caught, the other 3 do not change the result.
 * **Next:** retune `collapse="auto"` for H2; giotto-ph's `ripser_parallel` interface (generators); cubical cycles.
 

@@ -1,6 +1,6 @@
 """Drop-in replacement for the Python package ripser (ripser.py), computed by Perseus.
 
-    from perseus.ripser import ripser, Rips          # instead of: from ripser import ripser, Rips
+    from perseus.compat import ripser, Rips          # instead of: from ripser import ripser, Rips
 
 The functions take the same arguments and return the same dictionary: 'dgms', 'cocycles', 'num_edges', 'dperm2all',
 'idx_perm', 'r_cover'. Distances are rounded to 32-bit floats, as ripser.py does, so for a given distance matrix the

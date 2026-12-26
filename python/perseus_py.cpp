@@ -531,7 +531,7 @@ PYBIND11_MODULE(_perseus, m) {
        py::arg("collapse") = "auto", COMMON_ARGS, CYCLE_ARGS,
        "Clique (flag) filtration of a weighted graph: edges as (u, v, birth); optional vertex births." CYCLE_DOC);
 
-    // for perseus/ripser.py only. The upper triangle of a square float matrix; adds num_edges, counted before any collapse
+    // for perseus/compat.py only. The upper triangle of a square float matrix; adds num_edges, counted before any collapse
     m.def("_rips_f32", [](py::array_t<float, py::array::forcecast> D, int maxdim, double threshold, py::object coeff, py::object cocycles, std::string collapse) {
         SolveOpts o = make_opts(coeff, false, 0, {}, "proved", py::none(), 64); set_cycles(o, py::bool_(false), cocycles, 0);
         if (D.ndim() != 2 || D.shape(0) != D.shape(1)) throw std::invalid_argument("distance matrix must be square");

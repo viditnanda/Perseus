@@ -4,7 +4,7 @@ The only change to code written for ripser.py is the import. Run:
     python3 examples/python/12_ripser_dropin.py
 """
 import numpy as np
-from perseus.ripser import ripser                    # instead of: from ripser import ripser
+from perseus.compat import ripser                    # instead of: from ripser import ripser
 
 # 1. A noisy circle, called as ripser.py is.
 rng = np.random.default_rng(0)

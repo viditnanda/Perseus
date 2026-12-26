@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""perseus.ripser against the package ripser (ripser.py): the same calls, the same answers.
+"""perseus.compat against the package ripser (ripser.py): the same calls, the same answers.
 
 Diagrams must be identical bit for bit, and row by row where no two bars of a degree are born together. Cocycles are checked
 against the definition, in ripser.py's own format, by code that shares nothing with either program. Besides, when the
@@ -12,7 +12,7 @@ from collections import Counter
 import numpy as np
 import scipy.sparse as sp
 import ripser as R
-import perseus.ripser as P
+import perseus.compat as P
 
 SCALE = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
 rng = np.random.default_rng(20261226); results = Counter(); failures = []; section = ""

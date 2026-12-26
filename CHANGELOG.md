@@ -4,7 +4,7 @@
 
 ### A drop-in for ripser.py (new)
 
-* `from perseus.ripser import ripser, Rips` instead of `from ripser import ripser, Rips`: same arguments, same dictionary, same diagrams
+* `from perseus.compat import ripser, Rips` instead of `from ripser import ripser, Rips`: same arguments, same dictionary, same diagrams
   bit for bit on a given distance matrix. Also `lower_star_img`, `correlation_to_distance`, sparse matrices, vertex births,
   `n_perm`, metrics. Faster than ripser.py 0.7.1 on all 52 inputs of `bench/ripser_py.py`. It needs only numpy.
 * Beyond ripser.py: any prime below 2^62, and `coeff="Q"`, which gives integer cocycles.
