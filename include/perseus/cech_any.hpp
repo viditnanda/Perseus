@@ -40,12 +40,13 @@ struct ChooseOptions {
     std::string engine = "auto";          // auto | plane | edges | delaunay | lazy | explicit
     std::string coeff = "Q";              // what the caller will compute: "Q", or a prime
     std::vector<uint64_t> fp;             // further prime fields the caller reports
-    int threads = 0;                      // edges: 0 = all cores
+    int threads = 0;                      // 0 = all cores (edges; the enumeration of critical cells)
+    int cores() const { return threads > 0 ? threads : (int)std::max(1u, std::thread::hardware_concurrency()); }
     CertifyOptions cert;                  // how the caller certifies over Q (explicit route: the threshold check)
     double max_matrix = 6e9;              // edges: bytes the distance matrix and its companions may take
     size_t max_cells = 8000000;           // Delaunay route: give up beyond this many simplices (memory)
     bool cycles = false;                  // keep what representative cycles need (Choice::expander); no lazy engine
-    long long budget = 0;                 // lazy, degree 1: evaluations per column (0: max(2e5, 50 n); < 0: none)
+    long long budget = 0;                 // lazy: evaluations per column (0: a guess from the cost of the explicit route; < 0: none)
     long long heap_cap = 20000000;        // lazy, any degree: heap entries per column (about 1.5 GB; < 0: none)
 };
 
@@ -163,19 +164,46 @@ inline Choice explicit_certified(const std::vector<double>& x, int d, int maxdim
     const double R = centroid_bound(x, d);
     if (birth < 0) {
         if (maxdim <= 1) birth = gabriel_bound(x, d);
-        else with_builder(maxdim, [&](auto& b) { b.lazy_prepare(x, d, maxdim, R); birth = std::sqrt(b.max_critical_r2()); });
+        else with_builder(maxdim, [&](auto& b) { b.threads = opt.cores(); b.lazy_prepare(x, d, maxdim, R); birth = std::sqrt(b.max_critical_r2()); });
     }
     double t = std::min(birth * (1 + 1e-9), R);
-    while (true) {
-        FilteredComplex C; Stats st; ch.expander.reset(); auto build = [&](auto& b) { C = b.run(x, d, maxdim, t, scale); st = b.st; };
+    bool done = false;
+    while (!done) {
+        // one builder serves several rounds when it has found the critical cells beyond t
+        auto build = [&](auto& b) {
+            b.threads = opt.cores();
+            FilteredComplex C = b.run(x, d, maxdim, t, scale, std::min(1.25 * t, R));
+            for (;;) {
+                ch.rounds++;
+                if (t >= R || detail_any::homology_vanishes(C, maxdim, opt)) { ch.complex = std::move(C); ch.stats = b.st; done = true; return; }
+                t = std::min(t * 1.25, R);
+                if (t > b.st.threshold) return;
+                C = b.complex_below(t);
+            }
+        };
         if (opt.cycles) ch.expander = with_kept_builder(maxdim, x, build); else with_builder(maxdim, build);
-        ch.rounds++;
-        if (t >= R || detail_any::homology_vanishes(C, maxdim, opt)) { ch.complex = std::move(C); ch.stats = st; break; }
-        t = std::min(t * 1.25, R);
     }
     ch.reason = t >= R ? "threshold: enclosing bound" : "threshold: past the last critical cell of degree <= maxdim, where the homology vanishes";
     ch.threshold = t;
     return ch;
+}
+
+inline Choice delaunay(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt, size_t max_cells, bool& ok) {
+    Choice ch; ch.engine = "delaunay"; ok = false;
+    auto build = [&](auto& b) { ch.complex = b.run_delaunay(x, d, maxdim, scale, ok, max_cells); ch.stats = b.st; };
+    if (opt.cycles) ch.expander = with_kept_builder(maxdim, x, build); else with_builder(maxdim, build);
+    return ch;
+}
+// A guess, in seconds, for the triangulation in R^6 (600 to 2000 points: 5 to 34 s, 5 of 10 for uniform points in the cube)
+inline double delaunay6_seconds(double n) { return 5 * std::pow(n / 600, 1.5); }
+
+// The route after the lazy engine met a long column; birth: its max_critical_r2(), as a radius
+inline Choice after_long_column(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt, double birth) {
+    const double n = (double)(x.size() / d); const int nt = opt.cores();
+    if (d == 6 && maxdim >= 2 && Builder::dense_seconds(n, maxdim + 1) / nt > delaunay6_seconds(n) && flatness(x, d) > 1e-12) {
+        bool ok; Choice ch = delaunay(x, d, maxdim, scale, opt, opt.max_cells, ok); if (ok) { ch.reason = "low dimension"; return ch; }
+    }
+    return explicit_certified(x, d, maxdim, scale, opt, birth);
 }
 
 inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt) {
@@ -198,7 +226,7 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     const bool flat = d >= 2 && flatness(x, d) <= 1e-12;
     if (e == "edges" || (e == "auto" && maxdim <= 1 && (d >= 5 || (d == 4 && n <= 6000) || flat) && cech_h1::Engine::bytes_needed(n) <= opt.max_matrix)) {
         try {
-            Choice ch; ch.engine = "edges"; ch.reason = "H0 and H1"; cech_h1::Engine h(4, opt.threads > 0 ? opt.threads : (int)std::max(1u, std::thread::hardware_concurrency()));
+            Choice ch; ch.engine = "edges"; ch.reason = "H0 and H1"; cech_h1::Engine h(4, opt.cores());
             ch.complex = h.run(x, d, value); if (opt.cycles) ch.expander = h.expander(x);
             ch.stats.dim = d; ch.stats.input_points = h.st.points; ch.stats.duplicates = h.st.duplicates; ch.stats.columns = h.st.reduced;
             ch.stats.critical[0] = h.st.points - h.st.duplicates; ch.stats.critical[1] = h.st.critical_edges; ch.stats.critical[2] = h.st.relations + h.st.extra;
@@ -208,11 +236,11 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     // In degrees above 3 the choice is between all sets of maxdim + 2 points and the triangulation with all its
     // faces, whose number explodes with d: the sets when they are few, or from R^10 on.
     double sets = 1; for (int i = 0; i < maxdim + 2; ++i) sets *= std::max(0.0, (double)(n - i)) / (i + 1);
-    const bool triangulate = maxdim > 3 ? d <= 9 && (d <= 5 || sets > 3e6) : d <= 5 || (d == 6 && maxdim >= 2);
+    // In R^6 the lazy engine wins in degrees 2 and 3 as long as the critical cells are found quickly (cech_dense.hpp).
+    const bool sweep6 = d == 6 && maxdim >= 2 && !opt.cycles && Builder::dense_seconds(n, maxdim) < delaunay6_seconds(n) / 1.5;
+    const bool triangulate = maxdim > 3 ? d <= 9 && (d <= 5 || sets > 3e6) : d <= 5 || (d == 6 && maxdim >= 2 && !sweep6);
     if (e == "delaunay" || (e == "auto" && !flat && triangulate)) {
-        Choice ch; ch.engine = "delaunay"; bool ok = false;
-        auto build = [&](auto& b) { ch.complex = b.run_delaunay(x, d, maxdim, scale, ok, e == "delaunay" ? 0 : opt.max_cells); ch.stats = b.st; };
-        if (opt.cycles) ch.expander = with_kept_builder(maxdim, x, build); else with_builder(maxdim, build);
+        bool ok; Choice ch = delaunay(x, d, maxdim, scale, opt, e == "delaunay" ? 0 : opt.max_cells, ok);
         if (ok) { ch.reason = maxdim > 3 ? "high degree" : "low dimension"; return ch; }
         if (e == "delaunay") throw std::runtime_error("--engine delaunay: the points do not affinely span R^d");
         // not full-dimensional, or too large: the other engines (which do not care)
@@ -220,9 +248,20 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     if (maxdim > 3 || opt.cycles) return explicit_certified(x, d, maxdim, scale, opt);
     Choice ch; ch.engine = "lazy";
     long long budget = -1;
-    if (e == "auto") budget = opt.budget > 0 ? opt.budget : opt.budget == 0 ? std::max<long long>(200000, 50LL * n) : -1;
-    ch.lazy.reset(new LazyBackend(x, d, maxdim, centroid_bound(x, d), scale, budget, e == "auto" ? opt.heap_cap : -1));
-    ch.reason = d > 6 || (d == 6 && maxdim <= 1) ? "high dimension" : "the triangulation would be degenerate or too large";
+    if (e == "auto" && opt.budget >= 0) {
+        budget = opt.budget > 0 ? opt.budget : std::max<long long>(200000, 50LL * n);
+    }
+    ch.lazy.reset(new LazyBackend(x, d, maxdim, centroid_bound(x, d), scale, budget, e == "auto" ? opt.heap_cap : -1, opt.cores()));
+    if (e == "auto" && maxdim >= 2 && opt.budget == 0) {
+        // One column with much more work than usual is a long bar. It may take 5% of what the route after it would need: the
+        // dense enumeration, and the Morse complex and its reduction (0.1 ms per critical cell of degree maxdim), or the
+        // triangulation in R^6. An evaluation is about 1 us. Few critical cells per point mean that the points are near
+        // something of low dimension; then long bars are likely, and the limit is ten times lower.
+        const double cells = (double)ch.lazy->stats().critical[maxdim];
+        double other = Builder::dense_seconds(n, maxdim + 1) + 1e-4 * cells; if (d == 6) other = std::min(other, delaunay6_seconds(n));
+        ch.lazy->set_budget((long long)std::min(1e8, std::max(20000.0, (cells < 5.0 * n ? 0.005e6 : 0.05e6) * other)));
+    }
+    ch.reason = d >= 6 && !flat ? "high dimension" : "the triangulation would be degenerate or too large";
     return ch;
 }
 
