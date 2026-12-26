@@ -570,7 +570,7 @@ int main(int argc, char** argv) {
                     report(ch, "");
                     try { return solve(*ch.lazy, o); }
                     catch (const cechd::Builder::BudgetExceeded&) {
-                        ch = cechd::explicit_certified(P.pts, D, o.maxdim, sc, co, std::sqrt(ch.lazy->max_critical_r2())); report(ch, ", after the lazy engine met a long column");
+                        ch = cechd::after_long_column(P.pts, D, o.maxdim, sc, co, std::sqrt(ch.lazy->max_critical_r2())); report(ch, ", after the lazy engine met a long column");
                     }
                 } else report(ch, "");
                 in.complex = std::move(ch.complex);

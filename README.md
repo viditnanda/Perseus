@@ -221,11 +221,11 @@ The R³ implementation is in `include/perseus/cech3.hpp`; `docs/TECHNIQUES.md` �
 **Other dimensions.** From R⁴ on one of four engines runs, chosen by `--engine auto` (or named: `edges`, `delaunay`, `lazy`, `explicit`; they accept any dimension):
 
 * *edges* (`--maxdim 1`; from R⁵ on, and in R⁴ up to 6000 points): H0 and H1 by a sweep over the edges, after Veločech, with relations over Z. Memory is about 10 n² bytes, whatever the dimension.
-* *delaunay* (d ≤ 5, d = 6 for maxdim ≥ 2, and up to R⁹ for degrees above 3): Perseus's own exact Delaunay triangulation in R^d, whose faces with empty balls are the critical cells. Near-flat inputs and triangulations of more than 8 million cells skip it.
-* *lazy* (higher dimensions, degrees 2 and 3): persistent cohomology of the full Čech filtration with coboundaries generated on demand, in the style of Ripser and Cecher, but reduced by the gradient of the radius function, so only critical cells are ever columns or pivots. It runs over any coefficients, so the Q barcode with its proved certificate, `--coeff p` and fast mode work as everywhere else.
-* *explicit*: the Morse complex below a certified threshold, used when the lazy engine meets a long bar (a column exceeding its budget), for degrees above 3 from R¹⁰ on or on few points, and for `--integral`, `--image` and `--torsion`. The threshold is either past the enclosing radius, or past the last critical cell of degree ≤ maxdim with all homology there vanishing over Z, after which nothing can change.
+* *delaunay* (d ≤ 5, d = 6 for maxdim ≥ 2 on several thousand points or after a long bar, and up to R⁹ for degrees above 3): Perseus's own exact Delaunay triangulation in R^d, whose faces with empty balls are the critical cells. Near-flat inputs and triangulations of more than 8 million cells skip it.
+* *lazy* (R⁶ and higher dimensions, degrees 2 and 3): persistent cohomology of the full Čech filtration with coboundaries generated on demand, in the style of Ripser and Cecher, but reduced by the gradient of the radius function, so only critical cells are ever columns or pivots. It runs over any coefficients, so the Q barcode with its proved certificate, `--coeff p` and fast mode work as everywhere else.
+* *explicit*: the Morse complex below a certified threshold, used when the lazy engine meets a long bar (a column exceeding its budget; the critical cells are then found by a vectorised enumeration on all cores, `include/perseus/cech_dense.hpp`), for degrees above 3 from R¹⁰ on or on few points, and for `--integral`, `--image` and `--torsion`. The threshold is either past the enclosing radius, or past the last critical cell of degree ≤ maxdim with all homology there vanishing over Z, after which nothing can change.
 
-All four are exact (filtered predicates with exact fallbacks, one symbolic perturbation for every tie; the edge engine needs none) and give the same barcode. Code: `include/perseus/cech_h1.hpp`, `cechd.hpp`, `deld.hpp`, `cech_any.hpp`; methods and credits: `docs/TECHNIQUES.md` §1.22–1.26 and §4.10, 4.13 and 4.14; timings against GUDHI, Cecher and Veločech are under [Benchmarks](#čech-and-alpha-in-rd-measured-22-dec-2026-2-core-xeon).
+All four are exact (filtered predicates with exact fallbacks, one symbolic perturbation for every tie; the edge engine needs none) and give the same barcode. Code: `include/perseus/cech_h1.hpp`, `cechd.hpp`, `deld.hpp`, `cech_any.hpp`; methods and credits: `docs/TECHNIQUES.md` §1.22–1.26 and §4.10, 4.13, 4.14 and 4.16; timings against GUDHI, Cecher and Veločech are under [Benchmarks](#čech-and-alpha-in-rd-measured-22-dec-2026-2-core-xeon).
 
 ## Chain complexes over Z and beyond
 
@@ -463,7 +463,25 @@ On random and manifold data Perseus is 1.8–4× faster than GUDHI's fastest mod
 | uniform in the cube, 200 points, R⁵ | H≤3 | 0.30 s | 0.24 s | delaunay | 352.49 s |
 | noisy sphere, 600 points, R¹⁰ | H≤2 | 90.96 s | 87.51 s | lazy | over 900 s (stopped) |
 
-The torus row is the long-bar case: the lazy engine passes its budget and the explicit route at the certified threshold finishes (Cecher stops with an allocation failure under 6 GB). On 500 points on a 2-sphere in R¹⁰ through H2, Cecher runs out of 6 GB after 6 minutes; Perseus takes about 2.5 minutes, the lazy engine handing over to the explicit route.
+The torus row is the long-bar case: the lazy engine passes its budget and the explicit route at the certified threshold finishes (Cecher stops with an allocation failure under 6 GB). On 500 points on a 2-sphere in R¹⁰ through H2, Cecher runs out of 6 GB after 6 minutes; Perseus takes 8 s.
+
+**H2 and up since the vectorised enumeration** (26 Dec 2026, the machine of the Veločech table; whole commands, Q proved, medians of 3, one run where it takes over 20 s). The rows of the tables above from R⁶ on in degree 2 and 3 were measured before it. "Before" is the commit before, with one thread. All barcodes agree, except that the first program was stopped in the last row.
+
+| input | degrees | before | now, 1 thread | now, 2 threads |
+|---|---|---|---|---|
+| 2-sphere, 500 points, R¹⁰ | H≤2 | 166.86 s | 7.94 s | 4.58 s |
+| 2-torus, 500 points, R⁸ | H≤2 | 23.44 s | 1.57 s | 0.92 s |
+| 3-sphere, 150 points, R¹⁰ | H≤3 | 54.81 s | 6.23 s | 3.12 s |
+| uniform in the cube, 1000 points, R⁶ | H≤2 | 11.41 s | 1.77 s | 1.57 s |
+| uniform in the cube, 2000 points, R⁶ | H≤2 | 29.47 s | 7.19 s | 5.53 s |
+| noisy sphere S⁵, 1000 points, R⁶ | H≤2 | 8.19 s | 3.78 s | 3.48 s |
+| 2-torus, 600 points, R⁶ | H≤2 | 5.49 s | 5.48 s | 5.38 s |
+| uniform in the cube, 600 points, R⁸ | H≤2 | 9.79 s | 3.07 s | 3.18 s |
+| uniform in the cube, 300 points, R¹⁰ | H≤2 | 3.93 s | 2.47 s | 2.47 s |
+| noisy sphere S⁹, 600 points, R¹⁰ | H≤2 | 68.05 s | 52.74 s | 51.73 s |
+| uniform in the cube, 200 points, R⁶ | H≤3 | 1.22 s | 0.47 s | 0.37 s |
+| uniform in the cube, 100 points, R⁸ | H≤3 | 1.37 s | 0.32 s | 0.27 s |
+| uniform in the cube, 25 points, R¹¹ | H≤10 | over 200 s (stopped) | 7.04 s | 3.78 s |
 
 **Against Veločech** (measured 26 Dec 2026; commit aeb92d6, F_2; a 2-core Xeon @ 2.80 GHz, another machine than above). `bench/cech_rd/vs_velocech.py`: whole commands, process start and files included, one thread each, medians of 3 runs, both built with `-march=native`. H≤1 is Veločech's program `velocech` (H1 only), H≤2 its `velocech_all_degrees`. The H1 and H2 barcodes agree bar for bar on every row. The last column is Veločech's time over that of Perseus with the Q barcode proved.
 
@@ -487,10 +505,12 @@ The torus row is the long-bar case: the lazy engine passes its budget and the ex
 | uniform in the cube, 5,000 points, R¹⁰ | H≤1 | 7.14 s | 6.93 s | 14.27 s | 2.0× |
 | noisy torus of R³ in R^d (noise 0.05), 10,000 points, R⁹ | H≤1 | 16.90 s | 17.34 s | 42.39 s | 2.5× |
 | noisy sphere, 5,000 points, R¹⁰ | H≤1 | 13.49 s | 12.89 s | 40.14 s | 3.0× |
-| uniform in the cube, 300 points, R⁸ | H≤2 | 1.95 s | 1.96 s | 3.52 s | 1.8× |
-| noisy flat 2-torus, 400 points, R⁶ | H≤2 | 3.20 s | 3.29 s | 6.83 s | 2.1× |
-| noisy sphere, 500 points, R⁵ | H≤2 | 0.45 s | 0.46 s | 12.46 s | 27.5× |
-| uniform in the cube, 300 points, R¹⁰ | H≤2 | 4.10 s | 4.15 s | 5.14 s | 1.3× |
+| uniform in the cube, 300 points, R⁸ | H≤2 | 0.91 s | 0.88 s | 3.10 s | 3.4× |
+| noisy flat 2-torus, 400 points, R⁶ | H≤2 | 3.29 s | 3.21 s | 6.44 s | 2.0× |
+| noisy sphere, 500 points, R⁵ | H≤2 | 0.41 s | 0.41 s | 13.35 s | 32× |
+| uniform in the cube, 300 points, R¹⁰ | H≤2 | 2.84 s | 2.77 s | 5.73 s | 2.0× |
+| 2-sphere, 200 points, R¹⁰ | H≤2 | 0.49 s | 0.48 s | 0.95 s | 1.9× |
+| 2-sphere, 500 points, R¹⁰ | H≤2 | 8.01 s | 8.41 s | 23.31 s | 2.9× |
 
 In R³ Perseus uses its Delaunay engine, not the edge engine. The margin is least where points nearly fill a high-dimensional space with noise (the torus in R¹⁰⁰).
 
@@ -605,9 +625,9 @@ The cycles themselves are cheap; on inputs where the barcode run dominates, `--c
 | uniform, 100,000 points in R², H≤1 | plane | 0.53 s | 1.54 s |
 | noisy sphere, 2000 points in R¹⁰, H≤1 | edges | 1.98 s | 4.19 s |
 | uniform, 5000 points in R³, H≤2 | cech3; delaunay with cycles | 0.17 s | 0.67 s |
-| uniform, 300 points in R¹⁰, H≤2 | lazy; explicit with cycles | 3.94 s | 114 s |
+| uniform, 300 points in R¹⁰, H≤2 | lazy; explicit with cycles | 2.47 s | 4.77 s |
 
-The last row shows the weak spot: cycles need the Morse complex, so they lose the lazy engine. Not compared: Ripserer.jl, OAT and HomCloud, which also give cycles.
+In the last row cycles need the Morse complex, so the explicit engine replaces the lazy one. Not compared: Ripserer.jl, OAT and HomCloud, which also give cycles.
 
 ### Magnitude homology (measured 18 Nov 2026, 2-core Xeon)
 
@@ -776,7 +796,7 @@ The current tree passes all of them.
 
 ## Limitations and roadmap
 
-* Čech and alpha persistence: degrees up to 10. High degrees in high dimension are expensive by nature (25 points in R¹¹ through H10: more than 110 s). For maxdim 1 the edge engine keeps an n × n matrix (about 10 n² bytes), so above 24,000 points in R⁵ and higher the slower engines are used. On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius, where the enumeration of critical cells is expensive (500 points on a 2-sphere in R^10 through H2: about 2.5 minutes).
+* Čech and alpha persistence: degrees up to 10. High degrees in high dimension are expensive by nature (25 points in R¹¹ through H10: 7 s, all subsets of 12 points). For maxdim 1 the edge engine keeps an n × n matrix (about 10 n² bytes), so above 24,000 points in R⁵ and higher the slower engines are used. On large clouds in R³ building the Morse complex takes most of the time, not the reduction. In high dimension a long bar in degree ≥ 2 sends the lazy engine to the explicit route, whose certified threshold can be close to the enclosing radius; it then looks at all (maxdim + 2)-subsets of the points, quickly but still n⁴ of them for H2 and n⁵ for H3 (2-sphere in R¹⁰ through H2: 8 s for 500 points, so expect about 16 times that for twice as many).
 * Representative cycles and cocycles (`--cycles`, `--cocycles`) are not shortened, and there are none yet for cubical grids or Laurent coefficients. For Čech and alpha there are cycles but no cocycles. They turn off the splitting of Rips inputs into components and the cancellation of unit pairs, and over Q they need the proved mode.
 * Dense Rips inputs (distance matrices) are still n × n; point clouds and graphs go through the sparse route when it pays.
 * Classifying many candidate primes dominates on torsion-heavy inputs. On explicit complexes the small candidates are settled in batches by Howell sweeps when that is cheaper (2.2–6× faster on the benchmarks above). Candidates of at least 2^63 are still one run each, and implicit Rips and cubical inputs still rerun every candidate.

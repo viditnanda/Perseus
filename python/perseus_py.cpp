@@ -312,7 +312,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
     py::dict res;
     if (ch.lazy) {
         try { res = solve(*ch.lazy, o); res["cech"] = info_of(ch); return res; }
-        catch (const cechd::Builder::BudgetExceeded&) { gave_up = true; py::gil_scoped_release nogil; ch = cechd::explicit_certified(X, D, md, sc, co, std::sqrt(ch.lazy->max_critical_r2())); }
+        catch (const cechd::Builder::BudgetExceeded&) { gave_up = true; py::gil_scoped_release nogil; ch = cechd::after_long_column(X, D, md, sc, co, std::sqrt(ch.lazy->max_critical_r2())); }
     }
     py::dict info = info_of(ch);
     if (o.any_cycles()) {

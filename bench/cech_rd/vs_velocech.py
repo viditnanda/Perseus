@@ -11,6 +11,9 @@ from gen import data
 PERSEUS = os.path.join(HERE, '..', '..', 'perseus'); V = sys.argv[1]; CAP = int(6.5 * (1 << 30)); LIMIT = 600
 THREADS = os.environ.get('BENCH_THREADS', '1')     # for both programs; rows with more than one go to vs_velocech_t<N>.json
 def points(kind, n, d):
+    if kind == 'sphere2':                 # a 2-sphere in R^3, rotated into R^d, noise 0.005: one long bar in H2
+        r = np.random.default_rng(1); s = r.normal(size=(n, 3)); s /= np.linalg.norm(s, axis=1)[:, None]
+        X = np.c_[s, np.zeros((n, d - 3))]; Q, _ = np.linalg.qr(r.normal(size=(d, d))); return X @ Q + 0.005 * r.normal(size=(n, d))
     if kind != 'torus3': return data(kind, n, d)
     # the setting of the Veločech paper: a torus in R^3, padded to R^d and rotated, noise 0.05 in every coordinate
     r = np.random.default_rng(1); a, b = r.random((2, n)) * 2 * np.pi; X = np.zeros((n, d))

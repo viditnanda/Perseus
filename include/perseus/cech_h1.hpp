@@ -262,7 +262,7 @@ struct Kernels {
     PV_KERNELS(V3, 32, PV_V3)
     PV_KERNELS(V1, 16, )
     // the widest the machine has, or narrower on request (tests): 1 = 128, 3 = 256, 4 = 512 bits
-    static Kernels get(int most = 4) {
+    static int level(int most = 4) {
         // GCC takes 512-bit vectors apart when the translation unit itself is not compiled for AVX-512 (2.6x slower
         // overall), and its 256-bit code is fine: a portable GCC build stops at AVX2
 #if defined(__clang__) || defined(__AVX512F__)
@@ -270,12 +270,14 @@ struct Kernels {
 #else
         constexpr bool wide = false;
 #endif
-        if (wide && most >= 4 && __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl")) return V4::table();
-        if (most >= 3 && __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) return V3::table();
-        return V1::table();
+        if (wide && most >= 4 && __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl")) return 4;
+        if (most >= 3 && __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) return 3;
+        return 1;
     }
+    static Kernels get(int most = 4) { const int l = level(most); return l == 4 ? V4::table() : l == 3 ? V3::table() : V1::table(); }
 #else
     PV_KERNELS(V1, 16, )
+    static int level(int = 4) { return 1; }
     static Kernels get(int = 4) { return V1::table(); }
 #endif
 };

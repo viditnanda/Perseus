@@ -19,6 +19,7 @@
 #include "cech3.hpp"
 #include "deld.hpp"
 #include "cech_cycles.hpp"
+#include "cech_dense.hpp"
 #include <queue>
 #include <unordered_map>
 #include <array>
@@ -46,7 +47,7 @@ struct Stats {
     size_t candidates[MAXV] = {}, critical[MAXV] = {};
     long long predicates = 0, exact_fallbacks = 0, symbolic_decisions = 0, flow_cells = 0, balls = 0, ball_scans = 0, lens_tests = 0, prefiltered = 0, hint_hits = 0, columns = 0, column_adds = 0, exact_compares = 0, symbolic_compares = 0, generators = 0, deferred = 0, fast_supports = 0, pushes = 0, evaluations = 0, coflows = 0;
     double t_neighbors = 0, t_enumerate = 0, t_order = 0, t_morse = 0;
-    bool delaunay_capped = false;
+    bool delaunay_capped = false, dense = false;
 };
 
 namespace detail {
@@ -200,11 +201,15 @@ public:
     typedef cechd::BudgetExceeded BudgetExceeded;
     long long columnBudget = -1;   // lazy engine, degree 1: evaluations one column may spend before giving up (-1: no limit)
     long long heapCap = -1;        // lazy engine, any degree: entries the heaps of one column may hold (-1: no limit)
+    int threads = 1;               // for the dense enumeration
+    int dense = std::getenv("CECH_DENSE") ? atoi(std::getenv("CECH_DENSE")) : 0;   // 1: always, -1: never, 0: by a guess of the cost
     bool dbg_ = std::getenv("CECH_DEBUG") != nullptr, dbg2_ = std::getenv("CECH_DEBUG2") != nullptr, colstats_ = std::getenv("CECH_COLSTATS") != nullptr;   // read once
     ~BuilderT() { if (!DM.empty() && Orth<FD>::dist_matrix() == DM.data()) Orth<FD>::dist_matrix() = nullptr; }
 
     // pts: n*d coordinates (row-major); t: radius threshold (infinity: none)
-    FilteredComplex run(const std::vector<double>& pts, int dd, int maxdim, double t, Scale scale) {
+    // 'limit' (at least t): critical cells are looked for up to this radius at once where that is as cheap, so that complex_below(t')
+    // can be asked for more, up to st.threshold
+    FilteredComplex run(const std::vector<double>& pts, int dd, int maxdim, double t, Scale scale, double limit = -1) {
         if (dd < 1) throw std::invalid_argument("cech: dimension must be positive");
         if (pts.size() % (size_t)dd) throw std::invalid_argument("cech: coordinate count is not a multiple of the dimension");
         for (double v : pts) if (!std::isfinite(v)) throw std::invalid_argument("cech: non-finite coordinate");
@@ -215,11 +220,19 @@ public:
         struct Restore { detail::Arena* a; ~Restore() { detail::arena() = a; } } restore{saved};
         prepare(pts);
         if (n == 0) return FilteredComplex();
-        auto T0 = now(); neighbours(); auto T1 = now(); st.t_neighbors = secs(T0, T1);
+        auto T0 = now(); neighbours(); topDim = maxdim + 1; sc_ = scale;
+        if (limit > t && use_dense(maxdim + 1)) { thr = st.threshold = limit; neighbours(); } auto T1 = now(); st.t_neighbors = secs(T0, T1);
         enumerate(maxdim + 1); auto T2 = now(); st.t_enumerate = secs(T1, T2);
         order(); auto T3 = now(); st.t_order = secs(T2, T3);
-        FilteredComplex C = assemble(maxdim + 1, scale); st.t_morse = secs(T3, now());
+        FilteredComplex C = assemble(maxdim + 1, scale, t < thr ? t : -1); st.t_morse = secs(T3, now());
         return C;
+    }
+    // after run(): the complex below another radius t <= st.threshold
+    FilteredComplex complex_below(double t) {
+        detail::Arena* saved = detail::arena(); detail::arena() = &arena_; const double* savedM = Orth<FD>::dist_matrix(); const int savedN = Orth<FD>::dist_n();
+        struct Restore { detail::Arena* a; const double* M; int N; ~Restore() { detail::arena() = a; Orth<FD>::dist_matrix() = M; Orth<FD>::dist_n() = N; } } restore{saved, savedM, savedN};
+        if (!DM.empty()) { Orth<FD>::dist_matrix() = DM.data(); Orth<FD>::dist_n() = n; } else Orth<FD>::dist_matrix() = nullptr;
+        const auto t0 = now(); FilteredComplex C = assemble(topDim, sc_, t < thr ? t : -1); st.t_morse += secs(t0, now()); return C;
     }
 
     // The Morse complex from an exact Delaunay triangulation: critical cells are the Delaunay faces (dim <=
@@ -372,6 +385,8 @@ public:
         return maxdim;
     }
     int lazy_maxdim() const { return lzMax; }
+    // the critical cells of dimension k found, by their vertices (indices of the distinct points in lexicographic order)
+    std::vector<std::vector<int>> critical_cells(int k) const { std::vector<std::vector<int>> r; for (const Crit& c : crit[k]) r.emplace_back(c.v, c.v + c.cnt); std::sort(r.begin(), r.end()); return r; }
     // the largest squared radius of a critical cell of dimension <= maxdim below the threshold (after lazy_prepare)
     double max_critical_r2() const { double m = 0; for (int k = 0; k <= lzMax && k < KV; ++k) for (const Crit& c : crit[k]) m = std::max(m, c.val); return m; }
     // degrees kmin..kmax over any Ring (ring.hpp), in the form the certification expects (types.hpp: BRun)
@@ -418,7 +433,7 @@ public:
                 push_coboundary(c.v, c.cnt, c.approx, 0);
                 bool paired = false;
                 while (!heap.empty()) {
-                    if (k == 1 && columnBudget > 0 && st.evaluations - ev0 > columnBudget) throw BudgetExceeded();
+                    if (columnBudget > 0 && st.evaluations - ev0 > columnBudget) throw BudgetExceeded();
                     if (heapCap > 0 && (long long)(heapE.h.size() + heapU.h.size()) > heapCap) throw BudgetExceeded();
                     if (!next_group()) continue;
                     combine(ring, pool, gk, gc);
@@ -708,7 +723,7 @@ private:
     bool radius2(const int* S, int cnt, double& r2) {
         if (cnt == 1) { r2 = 0; return true; }
         ofd.build(X.data(), d, S, cnt - 1);
-        if (!(ofd.det.v > 1e-8 * ofd.det.m)) return false;
+        if (!(ofd.det.v > 1e-8 * ofd.det.m)) { Quick Q; if (!quick(S, cnt, Q) && !quick_dd(S, cnt, Q)) return false; r2 = Q.R2; return true; }     // good to 5e-10
         r2 = ofd.num4().v / (4 * ofd.det.v); return true;
     }
     // interior points of the ball of S: the least-priority one (or -1); first_only: stop at any one
@@ -885,8 +900,39 @@ private:
         Crit c; c.cnt = cnt; for (int i = 0; i < cnt; ++i) c.v[i] = s[i];
         crit[cnt - 1].push_back(c);
     }
+public:
+    // a guess of the time in seconds, on one thread, that the dense enumeration takes on n points without a threshold
+    static double dense_seconds(double n, int topdim) { double c = 1; for (int i = 0; i < topdim; ++i) c *= (n - i) / (i + 1); return c * (250 + 0.6 * n) * 1e-9; }
+private:
+    // The number of cliques with m vertices of the graph is estimated from the degrees and the clustering coefficient
+    // (from a sample of wedges). The dense enumeration spends its time per clique of topdim vertices, the other one
+    // per clique of topdim + 1 vertices.
+    bool use_dense(int topdim) const {
+        if (dense || topdim > cech_dense::Enumerator::MAXDIM || cech_dense::Enumerator::bytes_needed(n) > 2e9) return dense > 0;
+        uint64_t s = 88172645463325252ull; long long hit = 0, all = 0;
+        for (int i = 0; i < 4000; ++i) {
+            auto rnd = [&](int64_t m) { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return (int64_t)(s % (uint64_t)m); };
+            const int a = (int)rnd(n); const int64_t g = nbOff[a + 1] - nbOff[a]; if (g < 2) continue;
+            const int x = nbIdx[nbOff[a] + rnd(g)], y = nbIdx[nbOff[a] + rnd(g)]; if (x == y) continue;
+            ++all; hit += std::binary_search(upIdx.begin() + upOff[std::min(x, y)], upIdx.begin() + upOff[std::min(x, y) + 1], std::max(x, y));
+        }
+        const double cl = all ? (double)hit / (double)all : 0;
+        auto cliques = [&](int m) { double t = 0; for (int a = 0; a < n; ++a) { double c = 1; const double g = (double)(nbOff[a + 1] - nbOff[a]); for (int i = 0; i < m - 1; ++i) c *= std::max(0.0, g - i) / (i + 1); t += c; } return t / m * std::pow(cl, (m - 1) * (m - 2) / 2); };
+        const double edges = (double)upOff[n];
+        const double t1 = topdim == 1 ? edges * 5 : edges * n * 3 + cliques(topdim) * (250 + 0.6 * n) / threads, t2 = cliques(topdim + 1) * (topdim <= 3 ? 60 : topdim == 4 ? 300 : 3000);
+        return t1 < t2;
+    }
     void enumerate(int topdim) {
         for (int i = 0; i < n; ++i) { Crit c; c.cnt = 1; c.v[0] = i; crit[0].push_back(c); }
+        if (topdim >= 1 && use_dense(topdim)) {                     // all sets of points, vectorised (cech_dense.hpp)
+            cech_dense::Enumerator E(X.data(), n, d, threads);
+            for (int k = 1; k <= topdim; ++k) for (const cech_dense::Cell& e : E.run(k, thr * thr)) {
+                if (!e.sure) { consider(e.v.data(), k + 1); continue; }
+                Crit c; c.cnt = k + 1; std::copy(e.v.begin(), e.v.begin() + k + 1, c.v); crit[k].push_back(c);
+            }
+            for (int k = 0; k <= topdim; ++k) st.critical[k] = crit[k].size();
+            st.dense = true; return;
+        }
         int s[KV];
         std::vector<int32_t> cand[KV];
         // cliques a < b < c < ... of the graph, by intersecting higher-neighbour lists
@@ -1285,14 +1331,16 @@ public:
         for (const Key& u : order) { const T& c = add[u]; if (!A::zero(c)) emit(u.v.data(), c); }
     }
 private:
-    FilteredComplex assemble(int topdim, Scale scale) {
+    int topDim = 0; Scale sc_ = Scale::Radius;
+    FilteredComplex assemble(int topdim, Scale scale, double below = -1) {   // below >= 0: the cells up to this radius
         auto val = [&](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
         FilteredComplex C;
         std::vector<std::pair<int32_t, int64_t>> bd;
         std::vector<int32_t> cell[KV];
         for (int v = 0; v < n; ++v) cell[0].push_back(C.add_cell(0, 0.0, bd));
         for (int k = 1; k <= topdim; ++k) {
-            for (const Crit& c : crit[k]) {
+            for (const Crit& c : crit[k]) {                      // in increasing order
+                if (below >= 0 && c.val > below * below) break;
                 std::map<int32_t, int64_t> acc;
                 for (int j = 0; j <= k; ++j) {
                     int f[KV], t = 0; for (int i = 0; i <= k; ++i) if (i != j) f[t++] = c.v[i];
@@ -1319,8 +1367,8 @@ public:
     bool keep_zero_length = false;      // zero-length bars are never produced
     // budget > 0: the first run gives up (Builder::BudgetExceeded) when a column spends more evaluations
     // heap_cap > 0: likewise when the heaps of one column hold more entries (in any degree; memory)
-    LazyBackend(const std::vector<double>& pts, int d, int maxdim, double t, Scale scale, long long budget = -1, long long heap_cap = -1)
-        : B(new Builder()), sc(scale) { B->columnBudget = budget; B->heapCap = heap_cap; md = B->lazy_prepare(pts, d, maxdim, t); }
+    LazyBackend(const std::vector<double>& pts, int d, int maxdim, double t, Scale scale, long long budget = -1, long long heap_cap = -1, int threads = 1)
+        : B(new Builder()), sc(scale) { B->threads = threads; B->columnBudget = budget; B->heapCap = heap_cap; md = B->lazy_prepare(pts, d, maxdim, t); }
     int maxdim() const { return md; }
     template <class R>
     BRun<Clear> run(const R& ring, int kmin, int kmax, const Clear* in) const {
@@ -1331,6 +1379,7 @@ public:
     }
     const Stats& stats() const { return B->st; }
     double max_critical_r2() const { return B->max_critical_r2(); }
+    void set_budget(long long evaluations) { B->columnBudget = evaluations; }
 private:
     std::unique_ptr<Builder> B; Scale sc; int md = 0;
     mutable std::mutex mu;
