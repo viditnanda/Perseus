@@ -427,7 +427,27 @@ value. One run modulo ℓ records it, and the barcode of that run is compared wi
 computed over Q in exact arithmetic, and only those the requested bars need.
 
 *Checks.* `tests/test_cycles.py` tests the statement of Proposition 5 itself, at every filtration value, on complexes
-built by brute force in Python, over Q, F_p and mod non-candidate primes. It uses no cell order, pairing or pivot.
+built by brute force in Python (for Čech too), over Q, F_p and mod non-candidate primes. It uses no cell order, pairing or pivot.
+
+### 8.1 Čech and alpha
+
+The Čech engines reduce a small complex M over Z, not the Čech complex K. The cycles of M are pushed to K by integer maps
+φ_u: M_u → K_u, compatible in u, that are isomorphisms on homology over Z and hence over every field. Such maps carry
+Propositions 5 and 6 from M to K, with the certificate of M. (For the edge and plane engines the statement is about degrees
+0 and 1.) The maps are in `cech_cycles.hpp` and the engines:
+
+* **Morse complexes.** φ(τ) is the critical simplex τ plus the gradient flow of its boundary. For a cycle z of M it is computed
+  at once: as long as ∂z contains the lower half σ of a gradient pair (σ, σ ∪ m), subtract the multiple of σ ∪ m that cancels
+  it. In the other faces of σ ∪ m either the ball is the same and they are upper halves, or the ball is smaller; so this ends. What
+  is left of ∂z has no lower half and its critical part is ∂_M z = 0. A nonzero cycle cannot consist of upper halves alone
+  (the gradient is acyclic), so ∂z = 0. The program checks this for every cycle. The added σ ∪ m have critical coefficient 0,
+  so z stays primitive.
+* **Edge engine.** M has a cell for every generator: a critical edge with the path that closes it in the minimum spanning tree.
+  A relation is g_i = Σ c_j g_j from the death of g_i on; without relations of non-unit coefficient the cycles g_i − Σ c_j g_j
+  already are the basis of Proposition 5, being unitriangular in the generators.
+* **Plane.** The cycle of a bar is the boundary of the union of the triangles in the component of the dual graph that ends there.
+  When the component ends at an edge of value s, every edge around it that is not yet swept has value at most s; when its highest
+  triangle enters, the whole union is present. The boundaries of the living components are a basis by Alexander duality.
 
 ## 9. Representative cocycles
 

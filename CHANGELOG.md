@@ -22,6 +22,12 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Representative cycles for Čech and alpha (new)
+
+* **`--cycles`** and `cycles=` with `--filtration cech|alpha` / `perseus.cech`: chains of simplices on the input points, in every degree
+  and from every engine, over Q or F_p (`docs/CERTIFICATE.md` §8.1). In R³ they come from the general Delaunay engine; where the lazy
+  engine would run, the explicit one does. No cocycles yet.
+
 ### Čech and alpha in the plane (new engine)
 
 * Points in R² go to an engine of their own (`--engine plane`, the default there; `include/perseus/cech_plane.hpp`): an exact Delaunay

@@ -515,14 +515,17 @@ int main(int argc, char** argv) {
         const bool any_cycles = o.cycles || o.cocycles;
         if (any_cycles) {
             const bool rips = o.filtration == "rips" && (f == "points" || f == "distance" || f == "lower-distance" || f == "bin32" || f == "bin64" || f == "flag");
-            if (!rips && f != "simplices" && f != "cells" && f != "sset") { fprintf(stderr, "--cycles, --cocycles: only for Vietoris-Rips (points, distances), flag, simplices, cells and sset inputs\n"); return 1; }
+            const bool cech = f == "points" && !rips;
+            if (cech && o.cocycles) { fprintf(stderr, "--cocycles: not for Cech and alpha filtrations (--cycles is)\n"); return 1; }
+            if (!rips && !cech && f != "simplices" && f != "cells" && f != "sset") { fprintf(stderr, "--cycles, --cocycles: only for points, distances, flag, simplices, cells and sset inputs\n"); return 1; }
             if (qmode_of(o) && o.mode == "fast") { fprintf(stderr, "--cycles and --cocycles over Q need --mode proved (the default)\n"); return 1; }
         }
-        auto explicit_cycles = [&o](const Prepared& P, int md, bool by_vertices) {
+        std::shared_ptr<cycles::Expander> expander;         // Cech: from cycles of the Morse complex to chains of simplices
+        auto explicit_cycles = [&o, &expander](const Prepared& P, int md, bool by_vertices) {
             CycleSpec c;
             if (!o.cycles && !o.cocycles) return c;
             auto X = std::make_shared<cycles::ExplicitModel>(P, md); if (by_vertices) X->name_by_vertices();
-            c.compute = [X](const Certificate* cert, uint64_t p, const Barcode& bars, const cycles::Request& rq) { return cycles::compute(*X, cert, p, bars, rq); };
+            c.compute = [X, E = expander](const Certificate* cert, uint64_t p, const Barcode& bars, const cycles::Request& rq) { auto S = cycles::compute(*X, cert, p, bars, rq); if (E) cycles::expand_all(S, *E, p); return S; };
             if (!o.zero) c.pair = [X](uint64_t p) { return X->pair(p); };
             return c;
         };
@@ -538,12 +541,12 @@ int main(int argc, char** argv) {
             RipsInput P = read_points(is);
             if (o.maxdim < 0) o.maxdim = 2;
             if (o.engine != "auto" && o.engine != "plane" && o.engine != "edges" && o.engine != "delaunay" && o.engine != "lazy" && o.engine != "explicit") { fprintf(stderr, "--engine with --filtration %s: auto, plane, edges, delaunay, lazy or explicit\n", o.filtration.c_str()); return 1; }
-            if (P.n > 0 && (P.pdim != 3 || (o.engine != "auto" && o.engine != "delaunay"))) {
+            if (P.n > 0 && (any_cycles || P.pdim != 3 || (o.engine != "auto" && o.engine != "delaunay"))) {
                 // R^d (cech_any.hpp): the Delaunay route, the lazy engine, or the explicit Morse complex at a certified threshold
                 const int D = P.pdim; const cechd::Scale sc = cech3::parse_scale(o.scale);
                 o.maxdim = cechd::relevant_degree(o.maxdim, D, P.pts.size() / D);
                 cechd::ChooseOptions co; co.engine = o.engine; co.coeff = o.coeff.empty() ? "Q" : o.coeff; co.fp = o.fp;
-                co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads; co.threads = o.threads;
+                co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads; co.threads = o.threads; co.cycles = any_cycles;
                 auto tc0 = std::chrono::steady_clock::now();
                 auto report = [&](const cechd::Choice& ch, const char* extra) {
                     if (!o.stats) return;
@@ -556,9 +559,10 @@ int main(int argc, char** argv) {
                 };
                 cechd::Choice ch = cechd::choose(P.pts, D, o.maxdim, sc, co);
                 if (ch.lazy && (o.integral || o.image || o.torsion)) ch = cechd::explicit_certified(P.pts, D, o.maxdim, sc, co, std::sqrt(ch.lazy->max_critical_r2()));   // these need the complex
+                expander = ch.expander;
                 if (ch.plane) {
                     report(ch, "");
-                    if (!o.integral && !o.image && !o.torsion) return solve(*ch.plane, o);
+                    if (!any_cycles && !o.integral && !o.image && !o.torsion) return solve(*ch.plane, o);
                     in.complex = ch.plane->complex(); goto built;
                 }
                 if (ch.lazy) {
