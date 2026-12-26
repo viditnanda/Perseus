@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """2D race: Perseus (planar engine, and the gradient engine for reference) against GUDHI and
-CubicalRipser on top-cell (T-construction) filtrations of 2D images, over F_2.
+CubicalRipser (one and two threads) on top-cell (T-construction) filtrations of 2D images, over F_2.
 
 Like with like: every tool is timed around its in-process Python call, after its module is imported (input already in memory as a
 NumPy array; output returned as arrays), each in a fresh process started by a small wrapper. Memory is the
@@ -9,7 +9,7 @@ array, but not the comparison of barcodes done afterwards); Linux keeps peak RSS
 must not be forked from a large parent.
 Perseus's command line (process start, reading the .npy file, output suppressed) is timed separately.
 GUDHI's CubicalPersistence is asked for degrees 0 and 1 (its 2D image algorithm); CubicalRipser
-(tcripser.computePH) and Perseus compute all degrees. Barcodes (positive-length intervals) are compared.
+(cripser.compute_ph, filtration="T") and Perseus compute all degrees; Perseus's planar engine uses one thread. Barcodes (positive-length intervals) are compared.
 
 usage: bench/cubical2d.py [out.json] [--cases=a,b,...] [--repeat=n] [--tools=planar,gudhi,...]
   (at 8192^2 the gradient engine and CubicalRipser are skipped: they need more memory than the 7 GB test machine)
@@ -50,22 +50,22 @@ if pypath: sys.path.insert(0, pypath)
 A = np.load(path); d = A.ndim
 # imports before the clock starts (GUDHI's sklearn wrapper alone takes most of a second to import)
 if which.startswith("planar") or which == "morse": import perseus
-elif which == "cripser": import tcripser
+elif which.startswith("cripser"): import cripser
 else: from gudhi.sklearn.cubical_persistence import CubicalPersistence
 t = time.perf_counter()
 if which in ("planar", "morse"):
     r = perseus.cubical(A, coeff=2, engine=which)
 elif which == "planar_Q":
     r = perseus.cubical(A)                                   # Q, certified
-elif which == "cripser":
-    out = tcripser.computePH(A, maxdim=d, location="none")
+elif which.startswith("cripser"):
+    out = cripser.compute_ph(A, maxdim=d, filtration="T", location="none", n_threads=int(which[-1]))
 else:
     out = CubicalPersistence(homology_dimensions=[0, 1], homology_coeff_field=2, n_jobs=1).fit_transform([A])[0]
 dt = time.perf_counter() - t; peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 open(res, "w").write(f"{dt} {peak}")
 if dump != "-":       # positive-length intervals as a sorted (degree, birth, death) array
     if which.startswith("planar") or which == "morse": parts = [(k, np.asarray(a, dtype=float).reshape(-1, 2)) for k, a in enumerate(r["barcode"])]
-    elif which == "cripser":
+    elif which.startswith("cripser"):
         out = np.asarray(out); dth = np.where(out[:, 2] >= 1.7e308, np.inf, out[:, 2])
         parts = [(k, np.stack([out[out[:, 0] == k, 1], dth[out[:, 0] == k]], axis=1)) for k in range(d + 1)]
     else: parts = [(k, np.asarray(a, dtype=float).reshape(-1, 2)) for k, a in zip([0, 1], out)]
@@ -97,7 +97,7 @@ def load(fn):
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     out = args[0] if args else os.path.join(HERE, "cubical2d.json")
-    cases = CASES; rep = 1; tools = ["planar", "planar_Q", "morse", "gudhi", "cripser"]
+    cases = CASES; rep = 1; tools = ["planar", "planar_Q", "gudhi", "cripser1", "cripser2"]
     for a in sys.argv:
         if a.startswith("--cases="): cases = a.split("=", 1)[1].split(",")
         if a.startswith("--repeat="): rep = int(a.split("=", 1)[1])
@@ -108,11 +108,11 @@ if __name__ == "__main__":
         dumps = {}
         if os.path.exists(f"{DATA}/_t2d.txt.cert"): os.remove(f"{DATA}/_t2d.txt.cert")
         for tool in tools:
-            if name.split("_")[1].startswith("8192") and tool in ("morse", "cripser"):
+            if name.split("_")[1].startswith("8192") and tool == "morse":
                 row[tool + "_skipped"] = "memory: beyond this machine's 7 GB at 8192^2"; continue
             best = None
             for r in range(rep):
-                dump = f"{DATA}/{name}.{tool}.bars.npy" if r == 0 and tool in ("planar", "gudhi", "cripser", "morse") else "-"
+                dump = f"{DATA}/{name}.{tool}.bars.npy" if r == 0 and tool in ("planar", "gudhi", "cripser2", "morse") else "-"
                 t, mb, err = inproc(tool, path, dump)
                 if t is None: row[tool + "_error"] = err; break
                 if best is None or t < best[0]: best = (t, mb)
@@ -123,7 +123,7 @@ if __name__ == "__main__":
         except Exception as e: row["cli_error"] = str(e)
         if "planar" in dumps:
             P = load(dumps["planar"]); row["intervals"] = len(P)
-            for tool in ("morse", "gudhi", "cripser"):
+            for tool in ("morse", "gudhi", "cripser2"):
                 if tool in dumps: row["planar_eq_" + tool] = bool(np.array_equal(P, load(dumps[tool])))   # a 2D grid has no H2 bars
         if os.path.exists(f"{DATA}/_t2d.txt.cert"): row["certificate"] = json.loads(open(f"{DATA}/_t2d.txt.cert").read())
         rows.append(row); print(json.dumps(row), flush=True)

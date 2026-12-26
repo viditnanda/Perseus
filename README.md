@@ -309,54 +309,51 @@ The default, `--classify-by auto`, chooses between the two per input. It reruns 
 | Rips with 0.9M tetrahedra + LM n = 40 | 6 | 0.17 | 1.69 | 0.34 (reruns, sweeps cut off) |
 | Rips with 0.9M tetrahedra + LM n = 70 | 347 | 111.0 | 18.4 | 18.3 (sweeps) |
 
-### Cubical (F_2, measured 19 Nov 2026 in one sitting, 2-core Xeon, 7.8 GB)
+### Cubical (F_2, measured 26 Dec 2026 in one sitting, 2-core Xeon, 7.8 GB)
 
-These two tables are the single source of truth for cubical timings. Both were measured on the same code, with the planar engine and the bit-tree working columns, in one sitting. `bench/cubical2d.py` and `bench/cubical.py` regenerate the inputs and run every program in a fresh process. The raw results are in `bench/cubical2d.json` and `bench/cubical.json`.
-* Python tools (Perseus's module, GUDHI, CubicalRipser) are timed around the in-process call, after their imports, with the input array already in memory. Their memory is the process's peak RSS read right after the call, so it includes the interpreter, the modules and the input array.
-* The Perseus command line is timed from outside, including process start and reading the `.npy` file, with output suppressed; its memory is the peak RSS.
-* Each time is the best of three runs, except GUDHI and CubicalRipser in 3D and 4D, which ran once.
-* The positive-length intervals agree in every case between every pair of programs that finished.
+These two tables are the single source of truth for cubical timings. `bench/cubical2d.py` and `bench/cubical.py` regenerate the inputs and run every program in a fresh process; the raw results are in `bench/cubical2d.json` and `bench/cubical.json`.
+* Every program is timed around its in-process Python call, after its imports, with the input array in memory. Memory is the process's peak RSS right after the call, so it includes the interpreter, the modules and the input array. Perseus is built as in the wheels (no `-march=native`).
+* The Perseus command line is timed from outside, including process start and reading the `.npy` file.
+* Each time is the best of three runs, except GUDHI in 3D and 4D, which ran once.
+* CubicalRipser is version 0.1.0 (14 Dec 2026), called through `cripser.compute_ph` with the T-construction. It is several times faster than the version in our tables of 19 November.
+* The positive-length intervals of all programs agree in every case.
 
-**2D images.** The inputs are the 512² camera photograph from scikit-image (8-bit grey levels, so heavy ties), uniform noise, and uniform noise smoothed by a Gaussian of width 4, all float64. GUDHI's `CubicalPersistence` is asked for degrees 0 and 1, which selects its dedicated image algorithm. At 8192² the gradient engine and CubicalRipser need more memory than this machine has.
+**2D images.** The inputs are the 512² camera photograph from scikit-image (8-bit grey levels, so heavy ties), uniform noise, and uniform noise smoothed by a Gaussian of width 4, all float64. GUDHI's `CubicalPersistence` is asked for degrees 0 and 1, which selects its dedicated image algorithm. Perseus and GUDHI use one thread.
 
-| image | Perseus 6, planar engine | planar, Q certified | Perseus command line | GUDHI 3.13 | CubicalRipser | Perseus 6, gradient engine | intervals |
+| image | Perseus, planar engine | planar, Q certified | Perseus command line | GUDHI 3.13 | CubicalRipser 0.1.0, 1 thread | CubicalRipser, 2 threads | intervals |
 |---|---|---|---|---|---|---|---|
-| photograph 512² | **9.8 ms / 40 MB** | 11.9 ms / 41 MB | 14.3 ms / 14 MB | 13.1 ms / 147 MB | 64.1 ms / 101 MB | 38.9 ms / 48 MB | 36,849 |
-| smoothed noise 1024² | **11.9 ms / 53 MB** | 14.9 ms / 54 MB | 27.5 ms / 33 MB | 21.8 ms / 162 MB | 0.38 s / 264 MB | 0.19 s / 112 MB | 7,022 |
-| white noise 1024² | **68.4 ms / 67 MB** | 69.0 ms / 68 MB | 77.7 ms / 39 MB | 85.8 ms / 175 MB | 0.49 s / 302 MB | 0.31 s / 122 MB | 325,501 |
-| smoothed noise 4096² | **0.23 s / 253 MB** | 0.26 s / 253 MB | 0.41 s / 260 MB | 0.55 s / 499 MB | 8.54 s / 3.0 GB | 3.62 s / 1.0 GB | 110,329 |
-| white noise 4096² | **1.60 s / 451 MB** | 1.65 s / 451 MB | 1.79 s / 424 MB | 1.88 s / 682 MB | 10.12 s / 3.0 GB | 7.48 s / 1.4 GB | 5,216,867 |
-| smoothed noise 8192² | **1.06 s / 893 MB** | 0.92 s / 893 MB | 1.98 s / 1.0 GB | 2.56 s / 1.5 GB | out of memory | out of memory | 441,508 |
-| white noise 8192² | **7.51 s / 1.6 GB** | 7.88 s / 1.6 GB | 8.08 s / 1.6 GB | 9.85 s / 2.3 GB | out of memory | out of memory | 20,876,216 |
+| photograph 512² | **7.8 ms / 41 MB** | 9.5 ms / 41 MB | 10.2 ms / 14 MB | 9.9 ms / 148 MB | 18.6 ms / 49 MB | 15.4 ms / 49 MB | 36,849 |
+| smoothed noise 1024² | **9.2 ms / 54 MB** | 11.0 ms / 54 MB | 17.0 ms / 33 MB | 14.6 ms / 164 MB | 38.0 ms / 64 MB | 28.6 ms / 64 MB | 7,022 |
+| white noise 1024² | **49.7 ms / 67 MB** | 52.3 ms / 67 MB | 53.1 ms / 41 MB | 63.7 ms / 176 MB | 0.12 s / 117 MB | 97.6 ms / 117 MB | 325,501 |
+| smoothed noise 4096² | **0.19 s / 254 MB** | 0.19 s / 253 MB | 0.28 s / 260 MB | 0.42 s / 526 MB | 0.82 s / 473 MB | 0.67 s / 473 MB | 110,329 |
+| white noise 4096² | **1.13 s / 452 MB** | 1.14 s / 452 MB | 1.10 s / 424 MB | 1.54 s / 683 MB | 2.96 s / 1.1 GB | 2.54 s / 1.1 GB | 5,216,867 |
+| smoothed noise 8192² | **0.76 s / 894 MB** | 0.76 s / 894 MB | 1.07 s / 1.0 GB | 1.88 s / 1.6 GB | 4.24 s / 1.7 GB | 3.55 s / 1.7 GB | 441,508 |
+| white noise 8192² | **5.02 s / 1.6 GB** | 5.16 s / 1.6 GB | 5.02 s / 1.6 GB | 6.98 s / 2.3 GB | 12.8 s / 3.7 GB | 11.3 s / 3.7 GB | 20,876,216 |
 
-* The planar engine is 1.2–2.4× faster than GUDHI's image algorithm and uses 27–73% less memory: 1.2–1.3× on white noise, 1.8–2.4× on smoothed noise, 1.3× on the photograph. It is 6–37× faster than CubicalRipser.
-* The certificate costs nothing: the boundary matrices it reduces are totally unimodular, so the Q barcode is proved equal to every F_p barcode without arithmetic (`docs/CERTIFICATE.md` §5).
-* Where the time goes (white noise 4096², 1.25 s in C++): classification 0.13 s, sorting 6.4 million births and candidates 0.22 s, degree 1 0.59 s, degree 0 0.28 s. Only 38% of the pixels are sorted; on smoothed noise, under 1%.
+* The planar engine is 1.3–2.5× faster than GUDHI's image algorithm, with 27–72% less memory, and 2.0–4.7× faster than CubicalRipser on two threads.
+* The certificate costs almost nothing: the boundary matrices it reduces are totally unimodular, so the Q barcode is proved equal to every F_p barcode without arithmetic (`docs/CERTIFICATE.md` §5).
 
-**3D and 4D grids.** The inputs are uniform noise, and noise smoothed by a Gaussian of width 2 in 3D and 1.5 in 4D, all float64. All three programs compute the T-construction. On white noise 48⁴, where CubicalRipser did not finish, the two Perseus engines agree.
+**3D and 4D grids.** The inputs are uniform noise, and noise smoothed by a Gaussian of width 2 in 3D and 1.5 in 4D, all float64. All three programs compute the T-construction.
 
-| case | Perseus 6, gradient engine | Perseus 6, classic engine | CubicalRipser (`tcripser`) | GUDHI 3.13 (`CubicalPersistence`) | critical cells | gradient engine, Q certified |
+| case | Perseus, 1 thread | Perseus, 2 threads | CubicalRipser 0.1.0, 1 thread | CubicalRipser, 2 threads | GUDHI 3.13 | Perseus, Q certified, 2 threads |
 |---|---|---|---|---|---|---|
-| smoothed noise 96³ | **0.37 s / 96 MB** | 0.98 s / 142 MB | 1.12 s / 132 MB | 4.80 s / 470 MB | 0.22% | 0.36 s / 96 MB |
-| white noise 96³ | **1.02 s / 134 MB** | 2.30 s / 179 MB | 2.64 s / 272 MB | 8.93 s / 553 MB | 8.7% | 1.27 s / 150 MB |
-| smoothed noise 24⁴ | **0.38 s / 63 MB** | 0.86 s / 126 MB | 0.79 s / 121 MB | 4.44 s / 396 MB | 0.13% | 0.39 s / 63 MB |
-| white noise 24⁴ | **1.40 s / 107 MB** | 2.59 s / 166 MB | 3.24 s / 274 MB | 7.79 s / 445 MB | 4.7% | 1.68 s / 120 MB |
-| smoothed noise 192³ | **3.41 s / 764 MB** | 12.40 s / 1.1 GB | 10.68 s / 800 MB | 52.81 s / 2.7 GB | 0.23% | 3.37 s / 764 MB |
-| white noise 192³ | **11.06 s / 1.0 GB** | 26.38 s / 1.4 GB | 26.40 s / 1.7 GB | 98.42 s / 3.4 GB | 9.0% | 15.99 s / 1.3 GB |
-| smoothed noise 32⁴ | **1.27 s / 183 MB** | 3.49 s / 386 MB | 3.02 s / 276 MB | 15.06 s / 923 MB | 0.13% | 1.29 s / 183 MB |
-| white noise 32⁴ | **5.48 s / 340 MB** | 11.19 s / 562 MB | 14.54 s / 903 MB | 36.23 s / 1.1 GB | 5.0% | 7.11 s / 404 MB |
-| smoothed noise 48⁴ | **7.35 s / 923 MB** | 24.26 s / 1.7 GB | 18.83 s / 1.2 GB | 88.03 s / 4.0 GB | 0.14% | 7.45 s / 923 MB |
-| white noise 48⁴ | **37.52 s / 1.6 GB** | 89.99 s / 3.5 GB | killed (out of memory above 6 GB) | 435.84 s / 5.2 GB | 5.4% | 65.53 s / 2.8 GB |
+| smoothed noise 96³ | **82.9 ms / 73 MB** | **48.5 ms / 74 MB** | 0.31 s / 70 MB | 0.18 s / 74 MB | 3.74 s / 470 MB | 51.6 ms / 74 MB |
+| white noise 96³ | **0.45 s / 105 MB** | **0.32 s / 110 MB** | 0.98 s / 127 MB | 0.59 s / 154 MB | 6.51 s / 553 MB | 0.40 s / 116 MB |
+| smoothed noise 192³ | **0.78 s / 358 MB** | **0.46 s / 362 MB** | 3.40 s / 304 MB | 1.85 s / 330 MB | 38.2 s / 2.7 GB | 0.46 s / 362 MB |
+| white noise 192³ | **5.26 s / 613 MB** | **3.01 s / 605 MB** | 13.3 s / 759 MB | 7.56 s / 888 MB | 72.7 s / 3.4 GB | 5.36 s / 821 MB |
+| smoothed noise 24⁴ | **0.10 s / 49 MB** | **58.8 ms / 50 MB** | 0.34 s / 63 MB | 0.20 s / 66 MB | 3.33 s / 396 MB | 61.1 ms / 50 MB |
+| white noise 24⁴ | **0.85 s / 98 MB** | **0.48 s / 95 MB** | 0.90 s / 104 MB | 0.52 s / 111 MB | 5.80 s / 446 MB | 0.57 s / 107 MB |
+| smoothed noise 32⁴ | **0.34 s / 83 MB** | **0.19 s / 85 MB** | 1.21 s / 121 MB | 0.67 s / 122 MB | 11.7 s / 924 MB | 0.19 s / 85 MB |
+| white noise 32⁴ | **3.25 s / 254 MB** | **1.93 s / 236 MB** | 4.00 s / 252 MB | 2.08 s / 259 MB | 29.9 s / 1.1 GB | 2.42 s / 285 MB |
+| smoothed noise 48⁴ | **2.02 s / 283 MB** | **1.04 s / 287 MB** | 8.32 s / 411 MB | 4.62 s / 425 MB | 69.8 s / 4.0 GB | 1.06 s / 287 MB |
+| white noise 48⁴ | **20.7 s / 1.1 GB** | **11.5 s / 1.0 GB** | 32.3 s / 1.2 GB | 16.8 s / 1.2 GB | 335.9 s / 5.2 GB | 24.0 s / 1.8 GB |
 
-"Critical cells" is the share of cells the gradient leaves unmatched. In every case above it equals the minimum any filtered gradient can reach, 2·(finite bars) + (essential bars). The engine therefore reduces 0.1–0.2% of the cells on smooth data and 5–9% on white noise; in 2D, 0.33% on smoothed noise and 15.5% on white noise. Apparent pairs alone leave 1.7–50 times more (`docs/TECHNIQUES.md` §4.6).
+The share of cells the gradient leaves unmatched (critical) equals, in every case above, the minimum any filtered gradient can reach, 2·(finite bars) + (essential bars). The engine therefore reduces 0.1–0.2% of the cells on smooth data and 5–9% on white noise; in 2D, 0.33% on smoothed noise and 15.5% on white noise. Apparent pairs alone leave 1.7–50 times more (`docs/TECHNIQUES.md` §4.6).
 
-* In 3D and 4D the gradient engine is 2.1–3.1× faster than CubicalRipser, 1.8–3.6× faster than the classic engine and 5.6–15× faster than GUDHI. It uses less memory than any of them, even though its time includes process start and reading the file. On white noise 48⁴ it is the only one of the three implicit engines to finish within this machine's memory.
-* Q certified (the default, a proof: exact int64 arithmetic suffices on these inputs) costs 1.0–1.5× F_2, and 1.75× on white noise 48⁴.
-* Where the time goes (white noise 48⁴, F_2, 37.5 s):
-  * setup 24.4 s: births 1.2 s; gradient 6.8 s (1.2 million distinct block patterns, 259 exact searches); critical cells 1.0 s; the Morse complex 14.8 s (101 million path cells visited);
-  * reduction 12.8 s: degree 1 7.9 s, degree 2 4.9 s.
-
-  The reduction used to dominate. Degree 1 alone took 26–29 s while its long working columns were binary heaps, which keep duplicate rows until they surface. They are now bit trees with a coefficient array (`bitcol.hpp`, after PHAT; `docs/TECHNIQUES.md` §1.13), where duplicates cancel on arrival, for every coefficient ring. Before that, two other remedies were tried, and both were slower. Storing the reductions (V) instead of the reduced columns, as Ripser does, merged 5–9× more entries and took 10× longer. Reducing degree 1 by homology took 83 s. On smooth inputs the reduction is negligible, and the gradient and the path sums dominate.
+* Perseus is 1.1–4.4× faster than CubicalRipser on one thread and 1.1–4.4× on two: 3.4–4.4× on smoothed data and least on small 4D white noise, where the two are close. On one thread it is 7–49× faster than GUDHI.
+* Memory is similar to CubicalRipser's: higher on smoothed noise 192³ (two threads), lower elsewhere.
+* Q certified (the default, a proof: exact int64 arithmetic suffices on these inputs) costs 1.0–2.1× F_2.
+* Not measured: more than two threads.
 
 ### Čech and alpha (measured 11 Dec 2026, 2-core Xeon)
 
@@ -655,7 +652,7 @@ Two things differ from the old programs:
 * **F:** certificate regressions with exact expected answers in auto, fast and proved mode. These include inputs built so that a pivot vanishes or looks like a unit modulo fixed primes, a 98-bit bad prime, and products of large primes that are only classified as groups.
 * **Python:** `tests/test_python.py` runs every entry point of the module against the command line, in every certificate mode.
 * **G:** the implicit cubical engines against the explicit complex and against each other (1–4 dimensions, periodic axes, absent cells, zero-length bars, 4D white noise and quantised fields), and the sparse Rips route against the dense engine.
-* **Cubical engines:** `make test-cubical` (`tests/t_cubical_morse.cpp`) runs the discrete-gradient engine against the classic one on random grids with heavy ties, absent cells and nearly distinct values. It compares barcodes over F_2, F_3, F_5 and Q (int64 and multi-modular), with and without zero-length bars, and from every degree with clearing data. It also compares certificates in auto and fast mode. It checks the Morse complex itself: every column is recomputed by recursion over gradient paths, along with the filtration order, δδ = 0, and the apparent pairs. It also covers degenerate shapes (axes of length 0, 1 and 2, very elongated grids, a single cube, grids entirely absent or constant) and the int64 guard: with the bound on path sums lowered, the engine must refuse, and the default must fall back to the classic engine.
+* **Cubical engines:** `make test-cubical` (`tests/t_cubical_morse.cpp`) runs the discrete-gradient engine against the classic one on random grids with heavy ties, absent cells and nearly distinct values. It compares barcodes over F_2, F_3, F_5 and Q (int64 and multi-modular), with and without zero-length bars, and from every degree with clearing data. It also compares certificates in auto and fast mode. It checks the Morse complex itself: every column is recomputed by recursion over gradient paths, along with the filtration order, δδ = 0, and the apparent pairs. The complex must be the same for one and for three threads, and the lock-free reduction must give the bars, clearing data and pivot values of the serial one over F_2, F_3, a 62-bit prime field and Q. It also covers degenerate shapes (axes of length 0, 1 and 2, very elongated grids, a single cube, grids entirely absent or constant) and the int64 guard: with the bound on path sums lowered, the engine must refuse, and the default must fall back to the classic engine.
 * **Chain complexes, simplicial sets, magnitude, Laurent:** `make test-chain`. `tests/t_chain.cpp`: Smith forms (with the bigint fallback), integral homology and images on RP^2 and two-stage filtrations, minimal spheres, torus, Klein bottle, RP^2 as simplicial sets, BZ/2, BZ/3, BS_3 (H_3 = Z/6), nerves with non-identity endomorphisms, suspensions, weighted poset nerves against order complexes, and on random complexes that the algebraic Morse reduction preserves barcodes over F_2, F_3, F_5 and Q, bad primes, integral homology and every image. `tests/t_magnitude.cpp`: the integral answer reduced by universal coefficients against field reductions of the unreduced complexes (trees, cycles, random graphs, directed and not), and the Z/2 of the Kaneta–Yoshinaga graph of RP^2. `tests/t_laurent.cpp`: Alexander polynomials of knots by Fox calculus, Z[t, t^-1]/(2, t + 1), the cylinder covering the torus, and on random complexes the Q(t) and F_p(t) barcodes against the rank function, the bad irreducibles against evaluation at t = t0 through the explicit engine, and the homology over Q[t, t^-1] and F_p[t, t^-1] against evaluation. `tests/t_howell.cpp`: the Howell sweeps against plain F_p reductions (pairs) and brute-force enumeration of spans modulo p^k (lengths), in one-word and BigInt arithmetic. The Python suite checks torsion trajectories against a Smith form at every t on random chain complexes, and that sweeps and reruns classify alike.
 * **Finite groups:** `make test-pcgroup`. `tests/t_pcgroup.cpp`: closed forms (cyclic groups of composite order, elementary abelian groups and their rings, generalised quaternion groups to order 64, dihedral groups against Handel's formula, S_3), the Künneth formula on direct products (mixed primes and mixed relative orders), universal coefficients between the integral and the mod-p engines for every group and every prime dividing its order, H_n(G; Z) against HAP for 12 groups of orders 8–32 (A_4, S_4 and SL(2,3) among them), mod-2 and mod-3 rings (dimensions and generator degrees) against the Green–King database through degree 10 for SmallGroup(64, 138), (128, 1000), (27, 3) and (27, 4), the F_p splitting (its cycles and cocycles are dual bases) and agreement of the two product modes, and rejection of tables that are not groups and sequences that are not pcgs; and the Sylow route: H_n(G; Z) against HAP for A_5, PSL(2,7), A_6, A_7 and M_11, mod-p rings against the Green–King database and the literature (M_11 and M_12 mod 2, A_5 mod 2 and 5, PSL(2,7) mod 7), universal coefficients between its integral and mod-p results for every prime, agreement with the direct engine on S_4, GL(2,3) and (C4 × C4) : S3, and rejection of inconsistent inputs; and maps and persistence: Ellis–King's lower central persistence matrix of D_64, 18 series (quotient series L, L_p, D, Z and subgroup series of groups of orders 16 to 81) against HAP's persistence matrices in degrees 1 to 3 (and all 341 such series of the groups of orders 16, 27, 32 and 81 in a one-off sweep), functoriality, naturality of cup products under the induced maps, and rejection of maps that are not homomorphisms.
 * **Čech / alpha:** `make test-cech` (`tests/t_cech3.cpp`) compares the Čech engine with a brute-force Čech complex (every simplex up to dimension 3 with its smallest enclosing ball) over F_2, F_3 and Q, bad primes included, on generic points, small integers, grids, cospherical, coplanar, collinear and repeated points and an FCC lattice piece. It also checks invariance under permuting and rescaling the points, the three value scales, and d∘d = 0 over Z. `bench/vs_gudhi_cech.py` compares with GUDHI's exact alpha complex on the benchmark inputs.

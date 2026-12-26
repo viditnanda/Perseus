@@ -848,7 +848,7 @@ PYBIND11_MODULE(_perseus, m) {
         }
         if (engine != "auto" && engine != "implicit" && engine != "planar" && engine != "morse" && engine != "classic")
             throw std::invalid_argument("engine must be 'auto', 'planar', 'morse', 'classic' or 'explicit'");
-        CubicalBackend be(g, maxdim, engine);
+        CubicalBackend be(g, maxdim, engine, false, o.threads);
         return solve(be, o);
     }, py::arg("top"), py::arg("periodic") = std::vector<bool>(), py::arg("maxdim") = -1, py::arg("engine") = "auto", COMMON_ARGS,
        "Cubical complex from an n-d array of top-cell values (NaN or inf = absent); optional periodic axes.");

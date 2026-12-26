@@ -157,7 +157,7 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
    * images over Q[t, t⁻¹];
    * the Z[t, t⁻¹]-module structure (residue fields F_p[t]/(h)).
 
-6. **Parallel column reduction** (Morozov–Nigmetov lock-free reduction, as in giotto-ph) for Rips and cubical. It is the most invasive change, and it multiplies whatever the earlier steps gain, so it comes after them.
+6. **Parallel column reduction** (Morozov–Nigmetov lock-free reduction, as in giotto-ph) for Rips and cubical. *Done for 3D and 4D cubical (26 Dec 2026).* It is the most invasive change, and it multiplies whatever the earlier steps gain, so it comes after them.
 
 7. **Small items, opportunistic or dropped:**
    * *H0-only Rips by a minimum spanning forest.* Prim's algorithm takes O(n²) time and O(n) memory, and the certificate is unimodular (graph incidence). It only helps `--maxdim 0`, and must match the enclosing-radius threshold and zero-length bars. Re-measure the review's 2.4–10×.
@@ -172,6 +172,13 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 * **Trap:** the certificate and the pairing must come from the same matrix as the cycles. An earlier version certified the reduced complex (`algebraic_morse`) and took cycles on the original one: 535 of 12,000 tiny tied complexes failed. Hence no reduction with `--cycles`, and the test section "tiny, tied, unit pairs".
 * **Next, in order:** (1) cubical and Čech, by pushing the Morse cycle through the chain map to the original complex (the planar engine needs its own route: region boundaries); (2) record the pairing during the certified run instead of running once more; (3) a cheap shortening step; (4) Laurent coefficients.
 * **Mutation check:** 13 deliberate bugs (order, implicit pairs, signs, essential chains, scaling, pairing prime) were each detected by `tests/test_cycles.py`. Repeat this when touching the order or the implicit pairs.
+
+## 3D and 4D cubical engine (26 Dec 2026, branch `cubical-compact`)
+
+* Why: CubicalRipser 0.1.0 is multithreaded and had overtaken 6.1 in 3D on two threads. `docs/TECHNIQUES.md` §4.6 describes the new storage, pruning and threading.
+* CubicalRipser is GPLv3 and Perseus is MIT: compare with it, but do not read its source while working on this engine.
+* Lessons: compare with a build **without** `-march=native`, which is what the wheels are; `make` does not rebuild when only the flags change (use `make -B`). A faster matching with another cell order made V-paths 30% longer and was dropped.
+* Not measured: more than two cores. Serial parts left: the union-finds of degrees 0 and d−1, sorting the critical cells within one dimension, collecting the bars.
 
 ## Tried and measured, not adopted (do not repeat without a new idea)
 

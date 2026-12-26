@@ -1,171 +1,372 @@
 [
  {
   "case": "smooth_96x3",
-  "morse_s": 0.36730051040649414,
-  "morse_MB": 95.83984375,
-  "classic_s": 0.9838230609893799,
-  "classic_MB": 142.18359375,
-  "morse_Q_s": 0.35888242721557617,
-  "morse_Q_MB": 95.953125,
-  "cripser_s": 1.122317726999995,
-  "cripser_MB": 132.1640625,
-  "gudhi_s": 4.80213320200005,
-  "gudhi_MB": 469.5,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 0.08288906199959456,
+   "MB": 72.8671875
+  },
   "intervals": 7994,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 0.04846757300038007,
+   "MB": 73.625
+  },
+  "perseusQ": {
+   "s": 0.05160228600016126,
+   "MB": 74.1015625
+  },
+  "cripser1": {
+   "s": 0.3121798510001099,
+   "MB": 70.17578125
+  },
+  "cripser2": {
+   "s": 0.18127613999968162,
+   "MB": 73.7578125
+  },
+  "gudhi": {
+   "s": 3.7442511139997805,
+   "MB": 469.73046875
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  },
  {
   "case": "noise_96x3",
-  "morse_s": 1.0171926021575928,
-  "morse_MB": 133.88671875,
-  "classic_s": 2.304931879043579,
-  "classic_MB": 179.0625,
-  "morse_Q_s": 1.2661476135253906,
-  "morse_Q_MB": 150.28125,
-  "cripser_s": 2.644684221000034,
-  "cripser_MB": 271.6953125,
-  "gudhi_s": 8.930142229000012,
-  "gudhi_MB": 552.734375,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 0.45018968600015796,
+   "MB": 105.3515625
+  },
   "intervals": 313670,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
- },
- {
-  "case": "smooth_24x4",
-  "morse_s": 0.37914180755615234,
-  "morse_MB": 63.02734375,
-  "classic_s": 0.8638951778411865,
-  "classic_MB": 126.11328125,
-  "morse_Q_s": 0.3855147361755371,
-  "morse_Q_MB": 63.18359375,
-  "cripser_s": 0.7880195529999128,
-  "cripser_MB": 121.46484375,
-  "gudhi_s": 4.438590911000006,
-  "gudhi_MB": 395.703125,
-  "morse_eq_classic": true,
-  "intervals": 3623,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
- },
- {
-  "case": "noise_24x4",
-  "morse_s": 1.4026989936828613,
-  "morse_MB": 107.3671875,
-  "classic_s": 2.5919249057769775,
-  "classic_MB": 165.8359375,
-  "morse_Q_s": 1.675293207168579,
-  "morse_Q_MB": 119.97265625,
-  "cripser_s": 3.238625961000025,
-  "cripser_MB": 273.6328125,
-  "gudhi_s": 7.790547795999942,
-  "gudhi_MB": 444.96484375,
-  "morse_eq_classic": true,
-  "intervals": 134032,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 0.31712838299972645,
+   "MB": 109.59375
+  },
+  "perseusQ": {
+   "s": 0.4017007160000503,
+   "MB": 115.59375
+  },
+  "cripser1": {
+   "s": 0.983709080999688,
+   "MB": 127.36328125
+  },
+  "cripser2": {
+   "s": 0.5906353629998193,
+   "MB": 153.8125
+  },
+  "gudhi": {
+   "s": 6.510849314000552,
+   "MB": 553.21875
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  },
  {
   "case": "smooth_192x3",
-  "morse_s": 3.408867835998535,
-  "morse_MB": 763.90234375,
-  "classic_s": 12.404611587524414,
-  "classic_MB": 1155.66796875,
-  "morse_Q_s": 3.3744447231292725,
-  "morse_Q_MB": 764.203125,
-  "cripser_s": 10.683582832999946,
-  "cripser_MB": 799.77734375,
-  "gudhi_s": 52.807034257000055,
-  "gudhi_MB": 2787.61328125,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 0.7787773949994516,
+   "MB": 358.203125
+  },
   "intervals": 64760,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 0.45585228099935193,
+   "MB": 361.7265625
+  },
+  "perseusQ": {
+   "s": 0.4572174240001914,
+   "MB": 362.08203125
+  },
+  "cripser1": {
+   "s": 3.3994290500004354,
+   "MB": 303.703125
+  },
+  "cripser2": {
+   "s": 1.8548676169993996,
+   "MB": 330.48828125
+  },
+  "gudhi": {
+   "s": 38.17834010699971,
+   "MB": 2787.875
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  },
  {
   "case": "noise_192x3",
-  "morse_s": 11.05696725845337,
-  "morse_MB": 1040.5625,
-  "classic_s": 26.376255750656128,
-  "classic_MB": 1427.99609375,
-  "morse_Q_s": 15.990089178085327,
-  "morse_Q_MB": 1364.89453125,
-  "cripser_s": 26.39913269900012,
-  "cripser_MB": 1763.3046875,
-  "gudhi_s": 98.42033600500008,
-  "gudhi_MB": 3465.19921875,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 5.255568442999902,
+   "MB": 613.171875
+  },
   "intervals": 2557363,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 3.0148440499997378,
+   "MB": 605.08984375
+  },
+  "perseusQ": {
+   "s": 5.36347796300015,
+   "MB": 820.875
+  },
+  "cripser1": {
+   "s": 13.306151978999878,
+   "MB": 759.4140625
+  },
+  "cripser2": {
+   "s": 7.559388736999608,
+   "MB": 887.8671875
+  },
+  "gudhi": {
+   "s": 72.74842012599947,
+   "MB": 3465.7890625
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
+ },
+ {
+  "case": "smooth_24x4",
+  "perseus1": {
+   "s": 0.10172982699987188,
+   "MB": 49.25390625
+  },
+  "intervals": 3623,
+  "perseus2": {
+   "s": 0.05877925000004325,
+   "MB": 49.58984375
+  },
+  "perseusQ": {
+   "s": 0.06107974699989427,
+   "MB": 50.125
+  },
+  "cripser1": {
+   "s": 0.34367955700054154,
+   "MB": 63.09765625
+  },
+  "cripser2": {
+   "s": 0.1994556259996898,
+   "MB": 66.18359375
+  },
+  "gudhi": {
+   "s": 3.3295873249999204,
+   "MB": 396.2734375
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
+ },
+ {
+  "case": "noise_24x4",
+  "perseus1": {
+   "s": 0.8503764019997107,
+   "MB": 97.6875
+  },
+  "intervals": 134032,
+  "perseus2": {
+   "s": 0.4836048260003736,
+   "MB": 94.95703125
+  },
+  "perseusQ": {
+   "s": 0.5656336040001406,
+   "MB": 107.4140625
+  },
+  "cripser1": {
+   "s": 0.9018335390001084,
+   "MB": 104.35546875
+  },
+  "cripser2": {
+   "s": 0.5221307639994848,
+   "MB": 111.203125
+  },
+  "gudhi": {
+   "s": 5.795398139000099,
+   "MB": 445.66796875
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  },
  {
   "case": "smooth_32x4",
-  "morse_s": 1.27384352684021,
-  "morse_MB": 182.59375,
-  "classic_s": 3.493307113647461,
-  "classic_MB": 385.93359375,
-  "morse_Q_s": 1.2872676849365234,
-  "morse_Q_MB": 182.79296875,
-  "cripser_s": 3.019447166000191,
-  "cripser_MB": 275.9296875,
-  "gudhi_s": 15.059759109999959,
-  "gudhi_MB": 923.24609375,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 0.3380498209999132,
+   "MB": 82.66796875
+  },
   "intervals": 11450,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 0.18577974800064112,
+   "MB": 84.640625
+  },
+  "perseusQ": {
+   "s": 0.1888507359999494,
+   "MB": 84.94140625
+  },
+  "cripser1": {
+   "s": 1.214942302000054,
+   "MB": 120.609375
+  },
+  "cripser2": {
+   "s": 0.6723723459999746,
+   "MB": 122.21484375
+  },
+  "gudhi": {
+   "s": 11.747584562999691,
+   "MB": 923.58984375
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  },
  {
   "case": "noise_32x4",
-  "morse_s": 5.481576681137085,
-  "morse_MB": 339.953125,
-  "classic_s": 11.18940258026123,
-  "classic_MB": 562.16796875,
-  "morse_Q_s": 7.106630802154541,
-  "morse_Q_MB": 404.39453125,
-  "cripser_s": 14.535573212999907,
-  "cripser_MB": 903.359375,
-  "gudhi_s": 36.227379134999865,
-  "gudhi_MB": 1109.51953125,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 3.247213528999964,
+   "MB": 253.984375
+  },
   "intervals": 446270,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 1.929451273000268,
+   "MB": 235.51953125
+  },
+  "perseusQ": {
+   "s": 2.4199593010007447,
+   "MB": 285.3671875
+  },
+  "cripser1": {
+   "s": 4.003323594999529,
+   "MB": 251.640625
+  },
+  "cripser2": {
+   "s": 2.0778334819997326,
+   "MB": 258.5078125
+  },
+  "gudhi": {
+   "s": 29.85186039400014,
+   "MB": 1110.3828125
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  },
  {
   "case": "smooth_48x4",
-  "morse_s": 7.3452489376068115,
-  "morse_MB": 922.9453125,
-  "classic_s": 24.25609040260315,
-  "classic_MB": 1708.91796875,
-  "morse_Q_s": 7.450294017791748,
-  "morse_Q_MB": 923.11328125,
-  "cripser_s": 18.829894494999962,
-  "cripser_MB": 1219.70703125,
-  "gudhi_s": 88.02703599699998,
-  "gudhi_MB": 4067.859375,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 2.0187243989994386,
+   "MB": 282.58203125
+  },
   "intervals": 60941,
-  "morse_eq_cripser": true,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 1.0409498190001614,
+   "MB": 287.2734375
+  },
+  "perseusQ": {
+   "s": 1.0572067029997925,
+   "MB": 287.4921875
+  },
+  "cripser1": {
+   "s": 8.319408467000358,
+   "MB": 411.16796875
+  },
+  "cripser2": {
+   "s": 4.6209276339995995,
+   "MB": 425.31640625
+  },
+  "gudhi": {
+   "s": 69.7950648269998,
+   "MB": 4068.765625
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  },
  {
   "case": "noise_48x4",
-  "morse_s": 37.52272391319275,
-  "morse_MB": 1685.45703125,
-  "classic_s": 89.98778176307678,
-  "classic_MB": 3547.96875,
-  "morse_Q_s": 65.53054428100586,
-  "morse_Q_MB": 2916.93359375,
-  "cripser_s": null,
-  "cripser_MB": null,
-  "gudhi_s": 435.84496768100007,
-  "gudhi_MB": 5285.28515625,
-  "morse_eq_classic": true,
+  "perseus1": {
+   "s": 20.724502330000178,
+   "MB": 1154.3203125
+  },
   "intervals": 2386847,
-  "measured": "2026-11-19, one sitting; Perseus columns best of 3"
+  "perseus2": {
+   "s": 11.547339030999865,
+   "MB": 1024.3125
+  },
+  "perseusQ": {
+   "s": 24.0477843030003,
+   "MB": 1816.1796875
+  },
+  "cripser1": {
+   "s": 32.31780664599955,
+   "MB": 1211.2421875
+  },
+  "cripser2": {
+   "s": 16.77926336099972,
+   "MB": 1256.8359375
+  },
+  "gudhi": {
+   "s": 335.87178187100017,
+   "MB": 5287.25
+  },
+  "agree": true,
+  "finished": [
+   "perseus1",
+   "perseus2",
+   "perseusQ",
+   "cripser1",
+   "cripser2",
+   "gudhi"
+  ]
  }
 ]
