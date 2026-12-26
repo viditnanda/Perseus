@@ -77,8 +77,8 @@ static const char* USAGE =
 "  --periodic a,b   cubical/npy: periodic axes (0-based)\n"
 "  --no-classify    Q mode: list candidate primes but do not rerun to classify them\n"
 "  --zero-length    keep zero-length intervals (explicit complexes)\n"
-"  --threads n      threads for 3D and 4D cubical grids, prime classification and independent Rips\n"
-"                   components (default: all cores)\n"
+"  --threads n      threads for 3D and 4D cubical grids, Cech H0-H1 (edges), prime classification and\n"
+"                   independent Rips components (default: all cores)\n"
 "  --collapse c     Rips/flag: auto | on | full | off   iterated edge collapse (Boissonnat-Pritam,\n"
 "                   Glisse-Pritam); auto = on for maxdim >= 2 when it removes enough edges\n"
 "  --engine e       Rips/flag: auto | implicit (n x n tables) | lists (the same engine on neighbour\n"
@@ -543,7 +543,7 @@ int main(int argc, char** argv) {
                 const int D = P.pdim; const cechd::Scale sc = cech3::parse_scale(o.scale);
                 o.maxdim = cechd::relevant_degree(o.maxdim, D, P.pts.size() / D);
                 cechd::ChooseOptions co; co.engine = o.engine; co.coeff = o.coeff.empty() ? "Q" : o.coeff; co.fp = o.fp;
-                co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads;
+                co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads; co.threads = o.threads;
                 auto tc0 = std::chrono::steady_clock::now();
                 auto report = [&](const cechd::Choice& ch, const char* extra) {
                     if (!o.stats) return;

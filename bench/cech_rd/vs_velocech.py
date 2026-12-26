@@ -1,6 +1,6 @@
 # python3 vs_velocech.py VELOCECH_DIR "kind n d maxdim" ... : Perseus vs Veločech (Bjerkevik, Giunti, Schenfisch,
 # Scolamiero; github.com/bjerkevik/velocech) on Čech persistence. Whole commands, process start and files included,
-# one thread each, medians of 3 runs (one run above 60 s), a 6.5 GB address-space cap. The F_2 barcodes are compared bar for bar.
+# one thread each (BENCH_THREADS=N: N each), medians of 3 runs (one run above 60 s), a 6.5 GB address-space cap. The F_2 barcodes are compared bar for bar.
 # VELOCECH_DIR holds the programs 'velocech' and 'velocech_all_degrees', built with g++ -O3 -march=native -fopenmp;
 # on Linux their type 'index' clashes with index() of <strings.h> and has to be renamed first:
 #   sed -i -E 's/\bindex\b/velo_index/g' *.cpp *.h
@@ -9,6 +9,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from gen import data
 PERSEUS = os.path.join(HERE, '..', '..', 'perseus'); V = sys.argv[1]; CAP = int(6.5 * (1 << 30)); LIMIT = 600
+THREADS = os.environ.get('BENCH_THREADS', '1')     # for both programs; rows with more than one go to vs_velocech_t<N>.json
 def points(kind, n, d):
     if kind != 'torus3': return data(kind, n, d)
     # the setting of the Veločech paper: a torus in R^3, padded to R^d and rotated, noise 0.05 in every coordinate
@@ -17,7 +18,7 @@ def points(kind, n, d):
     Q, _ = np.linalg.qr(r.normal(size=(d, d))); return X @ Q + 0.05 * r.normal(size=(n, d))
 def once(cmd):
     t = time.perf_counter()
-    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, OMP_NUM_THREADS='1'), preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (CAP, CAP)))
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, OMP_NUM_THREADS=THREADS), preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (CAP, CAP)))
     while True:
         pid, st, ru = os.wait4(p.pid, os.WNOHANG)
         if pid: p.returncode = st; return time.perf_counter() - t, ru.ru_maxrss / 1e6, st
@@ -40,11 +41,11 @@ def same(A, B):                       # equal as multisets up to 1e-9 relative
     from collections import Counter
     v = np.unique(np.concatenate([A.ravel(), B.ravel()])); f = np.isfinite(v); w = v[f]; lab = np.cumsum(np.r_[0, np.diff(w) > 1e-9 * np.abs(w[1:])]); m = dict(zip(w, lab)); m[np.inf] = -1
     return Counter((m[a], m[b]) for a, b in A) == Counter((m[a], m[b]) for a, b in B)
-JS = os.path.join(HERE, 'vs_velocech.json'); out = json.load(open(JS)) if os.path.exists(JS) else {}
+JS = os.path.join(HERE, 'vs_velocech.json' if THREADS == '1' else f'vs_velocech_t{THREADS}.json'); out = json.load(open(JS)) if os.path.exists(JS) else {}
 for spec in sys.argv[2:]:
     kind, n, d, md = spec.split(); n, d, md = int(n), int(d), int(md); X = points(kind, n, d)
     f = '/tmp/vv.txt'; np.savetxt(f, X, fmt='%.17g'); open(f + 'v', 'w').write(f'{d}\n' + open(f).read())
-    base = [PERSEUS, 'points', f, '/tmp/vvp', '--filtration', 'cech', '--scale', 'squared', '--maxdim', str(md), '--threads', '1']
+    base = [PERSEUS, 'points', f, '/tmp/vvp', '--filtration', 'cech', '--scale', 'squared', '--maxdim', str(md), '--threads', THREADS]
     q = run(base); f2 = run(base + ['--coeff', '2'])
     ve = run([os.path.join(V, 'velocech'), f + 'v', '/tmp/vvv'] if md == 1 else [os.path.join(V, 'velocech_all_degrees'), f + 'v', '/tmp/vvv', '--maxdim', str(md)])
     ok = None

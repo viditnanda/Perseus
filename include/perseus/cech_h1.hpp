@@ -21,6 +21,9 @@
 //  * Scans. All filters are one vectorised pass over two rows of a matrix of single-precision distances:
 //    points inside the ball, triangles that cannot be critical, values.
 //  * Each triangle once. A triangle already treated from another of its edges is skipped (Rec::lim).
+//  * Threads. A visit is planned (normal form, bounds, scan, values) from the state at the start of a batch, and
+//    committed (reduction of the triangles found) in order. An older state only knows later deaths, so a plan can
+//    ask for triangles that have become useless but never misses one. Plans run in parallel.
 //  * Relations over Z. Only pivots ±1 are eliminated; anything else is kept as an extra relation. When there is
 //    none (nearly always) every pivot is a unit and the barcode is the same over every field.
 //
@@ -39,6 +42,7 @@
 #pragma once
 #include "cech3.hpp"
 #include "complex.hpp"
+#include "crew.hpp"
 #include <vector>
 #include <cstdint>
 #include <cmath>
@@ -307,7 +311,7 @@ class Engine {
     static constexpr double INF = std::numeric_limits<double>::infinity();
 public:
     Stats st;
-    explicit Engine(int width = 4) : K(detail::Kernels::get(width)) {}
+    explicit Engine(int width = 4, int threads = 1) : K(detail::Kernels::get(width)), crew(threads), S(crew.size()) {}
     // pts: n * d coordinates. value(f / 4) turns a squared radius into the filtration value reported.
     template <class Val>
     FilteredComplex run(const std::vector<double>& pts, int dd, Val value) {
@@ -322,8 +326,15 @@ public:
 
 private:
     cech3::detail::Arena arena_;
+    // what a thread needs to plan visits
+    struct Scratch {
+        detail::Accumulator acc, aux; std::vector<float> g, cy, cz, cg, cw; std::vector<int32_t> sel, blocks, alive;
+        int32_t treated[8]; int ntreated = 0; cech3::detail::Arena arena; Stats st;
+    };
+    // makes the thread's own arena current for the exact predicates
+    struct UseArena { cech3::detail::Arena* saved; explicit UseArena(Scratch& s) : saved(cech3::detail::arena()) { cech3::detail::arena() = &s.arena; } ~UseArena() { cech3::detail::arena() = saved; } };
     int n = 0, d = 0, stride = 0; double unit = 1;              // values are multiplied by 'unit' (a power of two)
-    detail::Kernels K; int nblk = 0; std::vector<float> near; std::vector<int32_t> nn; int NK = 0;
+    detail::Kernels K; mutable Crew crew; std::vector<Scratch> S; int nblk = 0; std::vector<float> near; std::vector<int32_t> nn; int NK = 0;
     std::vector<double> X; std::vector<float> D;                // D: n rows, padded to whole vectors with +inf
     // pair (a < b): >= 0 its record; ZERO: normal form 0; <= -2: crowded, -2 - m the point m inside, not resolved yet
     std::vector<int32_t> info; static constexpr int32_t ZERO = -1;
@@ -335,7 +346,7 @@ private:
     struct Rec { int32_t a, b; int64_t off; int32_t len; double lim; };   // lim: every triangle on ab with f < lim is accounted for
     std::vector<Rec> rec; std::vector<detail::Term> pool;
     std::vector<uint32_t> stream;                               // pairs in nearly increasing length
-    detail::Accumulator acc, aux; std::vector<float> g; std::vector<int32_t> sel;
+    detail::Accumulator acc;
 
     typedef std::chrono::steady_clock::time_point TP;
     static TP now() { return std::chrono::steady_clock::now(); }
@@ -379,23 +390,24 @@ private:
         int e; std::frexp(ext, &e); if (e > 400 || e < -400) throw Unsupported("cech h1: extreme coordinates");
         unit = std::ldexp(1.0, -2 * e);
         D.assign((size_t)n * stride, INFINITY);
-        const int BL = 256; std::vector<double> Bt((size_t)BL * d), buf(BL); double least = INF;
-        for (int b0 = 0; b0 < n; b0 += BL) {
-            const int cnt = std::min(BL, n - b0);
+        const int BL = 256; std::vector<double> least1(crew.size(), INF);
+        crew.each((size_t)(n + BL - 1) / BL, 1, [&](size_t bi, int th) {
+            const int b0 = (int)bi * BL, cnt = std::min(BL, n - b0); std::vector<double> Bt((size_t)BL * d), buf(BL); double& least = least1[th];
             for (int c = 0; c < d; ++c) for (int j = 0; j < cnt; ++j) Bt[(size_t)c * cnt + j] = P(b0 + j)[c];
             for (int a = 0; a < b0 + cnt; ++a) {
                 K.sqdist(P(a), Bt.data(), d, cnt, buf.data());
                 float* R = &D[(size_t)a * stride + b0];
                 for (int j = 0; j < cnt; ++j) { const double v = buf[j] * unit; R[j] = (float)v; if (b0 + j != a && v < least) least = v; }
             }
-        }
+        });
+        const double least = *std::min_element(least1.begin(), least1.end());
         if (least < 1e-28) throw Unsupported("cech h1: nearly coincident points");
         for (int a = 0; a < n; ++a) D[(size_t)a * stride + a] = INFINITY;       // so that no scan ever pairs an edge with its own end
         const int T = 64;                                       // mirror the upper blocks
-        for (int i0 = 0; i0 < n; i0 += T) for (int j0 = i0; j0 < n; j0 += T)
-            for (int i = i0; i < std::min(n, i0 + T); ++i) for (int j = std::max(j0, i + 1); j < std::min(n, j0 + T); ++j) D[(size_t)j * stride + i] = D[(size_t)i * stride + j];
+        crew.each((size_t)(n + T - 1) / T, 1, [&](size_t ti, int) { const int i0 = (int)ti * T; for (int j0 = i0; j0 < n; j0 += T)
+            for (int i = i0; i < std::min(n, i0 + T); ++i) for (int j = std::max(j0, i + 1); j < std::min(n, j0 + T); ++j) D[(size_t)j * stride + i] = D[(size_t)i * stride + j]; });
         nblk = stride / detail::W; near.resize((size_t)n * nblk);           // least entry of every block of every row
-        for (int a = 0; a < n; ++a) for (int k = 0; k < nblk; ++k) { const float* R = row(a) + k * detail::W; float m = R[0]; for (int i = 1; i < detail::W; ++i) m = R[i] < m ? R[i] : m; near[(size_t)a * nblk + k] = m; }
+        crew.each((size_t)n, 16, [&](size_t a, int) { for (int k = 0; k < nblk; ++k) { const float* R = row((int)a) + k * detail::W; float m = R[0]; for (int i = 1; i < detail::W; ++i) m = R[i] < m ? R[i] : m; near[(size_t)a * nblk + k] = m; } });
     }
 
     double dist(int a, int b) const { double s = 0; const double* A = P(a); const double* B = P(b); for (int c = 0; c < d; ++c) { double z = A[c] - B[c]; s += z * z; } return s; }
@@ -408,8 +420,9 @@ private:
         using detail::W;
         info.assign((size_t)n * (n - 1) / 2, ZERO); low.assign(info.size(), 0);
         NK = std::min(n - 1, 12); const int T = W;
-        nn.resize((size_t)n * NK); std::vector<std::pair<float, int32_t>> cl; std::vector<std::pair<float, int>> bo(nblk);
-        for (int a = 0; a < n; ++a) {                           // the NK nearest points of a, nearest first
+        nn.resize((size_t)n * NK);
+        crew.each((size_t)n, 16, [&](size_t ai, int) {
+            const int a = (int)ai; std::vector<std::pair<float, int32_t>> cl; std::vector<std::pair<float, int>> bo(nblk);                           // the NK nearest points of a, nearest first
             const float* A = row(a); const float* R = &near[(size_t)a * nblk]; cl.clear(); float cut = INFINITY;
             for (int k = 0; k < nblk; ++k) bo[k] = {R[k], k};
             std::sort(bo.begin(), bo.end());
@@ -419,11 +432,15 @@ private:
                 if ((int)cl.size() > NK) { std::nth_element(cl.begin(), cl.begin() + NK - 1, cl.end()); cl.resize(NK); cut = cl[NK - 1].first; }
             }
             std::sort(cl.begin(), cl.end()); for (int i = 0; i < NK; ++i) nn[(size_t)a * NK + i] = cl[i].second;
-        }
+        });
         const float s = 1 - detail::EPS, u = 1 + detail::EPS;
-        std::vector<float> L1(T * T), L2(T * T); std::vector<int32_t> M1(T * T), M2(T * T);
-        struct Open { int a, b; int32_t doubt; }; std::vector<Open> open;
-        for (int i0 = 0; i0 < n; i0 += T) for (int j0 = i0; j0 < n; j0 += T) {
+        struct Open { int a, b; int32_t doubt; };
+        std::vector<std::pair<int, int>> tiles; for (int i0 = 0; i0 < n; i0 += T) for (int j0 = i0; j0 < n; j0 += T) tiles.push_back({i0, j0});
+        std::vector<std::vector<Crit>> found(crew.size()); std::vector<long long> opened(crew.size(), 0);
+        std::vector<std::vector<float>> TL(2 * crew.size(), std::vector<float>(T * T)); std::vector<std::vector<int32_t>> TM(2 * crew.size(), std::vector<int32_t>(T * T));
+        crew.each(tiles.size(), 1, [&](size_t ti, int th) {
+            UseArena ua(S[th]); const int i0 = tiles[ti].first, j0 = tiles[ti].second; std::vector<Open> open;
+            std::vector<float>& L1 = TL[2 * th]; std::vector<float>& L2 = TL[2 * th + 1]; std::vector<int32_t>& M1 = TM[2 * th]; std::vector<int32_t>& M2 = TM[2 * th + 1];
             const int i1 = std::min(n, i0 + T), j1 = std::min(n, j0 + T);
             std::fill(L1.begin(), L1.end(), 0.f); std::fill(L2.begin(), L2.end(), 0.f); std::fill(M1.begin(), M1.end(), -1); std::fill(M2.begin(), M2.end(), -1);
             for (int a = i0; a < i1; ++a) for (int i = 0; i < NK; ++i) { const int m = nn[(size_t)a * NK + i]; K.raise(row(a) + j0, row(m) + j0, row(a)[m], m, &L1[(size_t)(a - i0) * T], &M1[(size_t)(a - i0) * T]); }
@@ -438,7 +455,7 @@ private:
                     low[e] = std::max(L1[p], L2[q]) * (1 - 4 * detail::EPS); info[e] = -2 - (L1[p] >= L2[q] ? M1[p] : M2[q]);
                 }
             }
-            st.open += (long long)open.size();
+            opened[th] += (long long)open.size();
             for (int k = 0; k < nblk && !open.empty(); ++k) {   // is any point inside? block by block, to stay in cache
                 const int c = k * W; size_t w = 0;
                 for (const Open& o : open) {
@@ -454,9 +471,10 @@ private:
             for (const Open& o : open) {
                 const int m = o.doubt >= 0 ? doubtful(o.a, o.b) : -1;
                 if (m >= 0) { const size_t e = pairIdx(o.a, o.b); info[e] = -2 - m; low[e] = row(o.a)[o.b]; }
-                else crit.push_back({value_edge(o.a, o.b), o.a, o.b});
+                else found[th].push_back({value_edge(o.a, o.b), o.a, o.b});
             }
-        }
+        });
+        for (int t = 0; t < crew.size(); ++t) { crit.insert(crit.end(), found[t].begin(), found[t].end()); st.open += opened[t]; }
         st.critical_edges = crit.size();
         std::sort(crit.begin(), crit.end(), [](const Crit& p, const Crit& q) { return p.f != q.f ? p.f < q.f : p.a != q.a ? p.a < q.a : p.b < q.b; });
         std::vector<int> uf(n); std::iota(uf.begin(), uf.end(), 0);
@@ -468,7 +486,7 @@ private:
             gen.push_back(e);
         }
         st.generators = gen.size(); death.assign(gen.size(), INF); col.assign(gen.size(), {}); extraOf.assign(gen.size(), -1);
-        acc.init(gen.size()); aux.init(gen.size());
+        acc.init(gen.size()); for (Scratch& s : S) { s.acc.init(gen.size()); s.aux.init(gen.size()); }
     }
     // lower bound for the squared diameter of the circle through a, b, m with m inside the ball of ab (x = |ab|^2)
     static float circle_low(float y, float z, float x) { const float t = (y - x) + z, e = x * detail::TERR, ab4 = 4 * y * z; return ab4 * x / (std::max(ab4 - t * t, 0.f) + ab4 * 4e-6f + 2 * (std::fabs(t) + e) * e) * (1 - 4 * detail::EPS); }
@@ -508,7 +526,7 @@ private:
         r.len = (int32_t)c.size();
     }
     // empty 'A' into 'out', eliminating every generator dead by time t
-    void normalise(detail::Accumulator& A, double t, Col& out) {
+    void normalise(detail::Accumulator& A, double t, Col& out) const {
         out.clear();
         for (int32_t m; (m = A.top()) >= 0;) {
             const int32_t c = A.coef(m); A.remove(m);
@@ -517,9 +535,9 @@ private:
         }
     }
     // a time from which the combination is zero (inf if one of its generators is alive)
-    double zero_time(const Rec& r) {
-        for (int32_t i = 0; i < r.len; ++i) if (death[pool[r.off + i].g] == INF) return INF;
-        double t = 0; for (int32_t i = 0; i < r.len; ++i) aux.add(pool[r.off + i].g, pool[r.off + i].c);
+    double zero_time(const detail::Term* e0, int32_t len, detail::Accumulator& aux) const {
+        for (int32_t i = 0; i < len; ++i) if (death[e0[i].g] == INF) return INF;
+        double t = 0; for (int32_t i = 0; i < len; ++i) aux.add(e0[i].g, e0[i].c);
         for (int32_t m; (m = aux.top()) >= 0;) {
             const int32_t c = aux.coef(m); aux.remove(m);
             if (t == INF) continue;
@@ -528,6 +546,7 @@ private:
         }
         return t;
     }
+    double zero_time(const Rec& r) { return zero_time(&pool[r.off], r.len, S[0].aux); }
     // the record of the edge ab, resolved (ZERO, or a record id)
     std::vector<std::pair<int32_t, int32_t>> stk; Col tmp;
     int32_t resolve(int a, int b) {
@@ -588,111 +607,159 @@ private:
     std::priority_queue<Park> parked;
     static constexpr double REACH = 4.0 / 3.0 * (1 + 1e-5);     // f(τ) <= 4/3 (longest edge)^2 for every triangle
 
-    void visit(int32_t ri, double front) {                      // front: the position of the sweep
-        st.visits++;
-        const int a = rec[ri].a, b = rec[ri].b; const float x = row(a)[b];
-        const double lim = rec[ri].lim;                         // every triangle below is accounted for
-        const double known = std::max(lim, (double)x * (1 - (double)detail::EPS));
-        if (rec[ri].len == 1 && death[pool[rec[ri].off].g] > known) {}         // already reduced
-        else {
-            for (int32_t i = 0; i < rec[ri].len; ++i) acc.add(pool[rec[ri].off + i].g, pool[rec[ri].off + i].c);
-            normalise(acc, known, tmp); store(rec[ri], tmp);
-            if (tmp.empty()) { rec[ri].lim = INF; return; }
+    struct Cand { int32_t c; float g; double t; };
+    struct Plan {
+        int32_t r; double front;                                // the visit; front: the position of the sweep
+        double limit = 0; float lb = 0, hi = 0;                 // triangles in [.., hi) are in 'cand' or known to be useless
+        bool renewed = false, crowded = false; Col nf; std::vector<Cand> cand;
+    };
+    // What a visit has to look at, from the present state of the deaths; changes nothing but the scratch.
+    void plan(Plan& p, Scratch& s) const {
+        const Rec& R = rec[p.r]; const int a = R.a, b = R.b; const float x = row(a)[b]; s.st.visits++;
+        const double known = std::max(R.lim, (double)x * (1 - (double)detail::EPS));
+        p.cand.clear(); p.renewed = false; p.limit = std::max(p.front, (double)x) * REACH; p.lb = x; p.hi = 0;
+        const detail::Term* nf = &pool[R.off]; int32_t len = R.len;
+        if (!(len == 1 && death[nf[0].g] > known)) {            // else it is reduced already
+            for (int32_t i = 0; i < len; ++i) s.acc.add(nf[i].g, nf[i].c);
+            normalise(s.acc, known, p.nf); p.renewed = true; nf = p.nf.data(); len = (int32_t)p.nf.size();
+            if (!len) return;
         }
-        double ub = zero_time(rec[ri]);
-        if (ub <= lim) { rec[ri].lim = INF; return; }
-        const double limit = std::max(front, (double)x) * REACH;
-        const float* A = row(a); const float* B = row(b); float* G = g.data();
-        auto top = [&]() { return (float)std::min(limit, ub) * (1 + detail::EPS); };
-        const int32_t only = rec[ri].len == 1 ? pool[rec[ri].off].g : -1;
-        const bool crowded = only < 0 || gen[only].a != a || gen[only].b != b;
-        float lb = x, least = INFINITY;
-        if (crowded) {                                          // a better bound first: climb among near neighbours
+        const double ub = zero_time(nf, len, s.aux); if (ub <= R.lim) return;
+        const float top = (float)std::min(p.limit, ub) * (1 + detail::EPS);
+        p.crowded = len != 1 || gen[nf[0].g].a != a || gen[nf[0].g].b != b;
+        p.hi = top;
+        const float* A = row(a); const float* B = row(b);
+        if (p.crowded) {                                        // a better bound first: climb among near neighbours
             int m = -1; float best = 0;
             auto look = [&](int c) { if (A[c] + B[c] < x * (1 - detail::EPS)) { const float q = circle_low(A[c], B[c], x); if (q > best) { best = q; m = c; return true; } } return false; };
             for (int i = 0; i < NK; ++i) { look(nn[(size_t)a * NK + i]); look(nn[(size_t)b * NK + i]); }
-            for (bool up = m >= 0; up && best <= top();) { const int32_t* N = &nn[(size_t)m * NK]; up = false; for (int i = 0; i < NK; ++i) up |= look(N[i]); }
-            lb = std::max(lb, best); if (lb > top()) st.climbs++;
+            for (bool up = m >= 0; up && best <= top;) { const int32_t* N = &nn[(size_t)m * NK]; up = false; for (int i = 0; i < NK; ++i) up |= look(N[i]); }
+            p.lb = std::max(p.lb, best); if (p.lb > top) { s.st.climbs++; return; }
         }
-        if (lb <= top()) {
-            const int nb = K.blocks(&near[(size_t)a * nblk], &near[(size_t)b * nblk], top(), nblk, blocks.data());
-            st.scans++;
-            lb = std::max(lb, K.scan(A, B, x, blocks.data(), nb, G, crowded ? top() : INFINITY, &least));
-            // rows hold +inf at a and b themselves, which the scan sees as clearly obtuse
-            if (lb <= top() && least <= top()) {
-                // in increasing value: 'treat' stops at the first candidate that comes too late for the edge
-                auto by_value = [G](int32_t p, int32_t q) { return G[p] < G[q] || (G[p] == G[q] && p < q); };
-                float lo = std::max((float)lim, lb) * (1 - 4 * detail::EPS);
-                int k; ntreated = 0; bool stop = false;
-                auto treat = [&](int c, float gc) {
-                    if (gc >= ub * (1 + (double)detail::EPS)) { stop = true; return; }
-                    if (seen(a, c, gc) || seen(b, c, gc)) { st.seen_skips++; return; }
-                    const double t = value_triangle(a, b, c);
-                    if (t >= ub) return;
-                    resolve(a, c); resolve(b, c); st.reduced++;
-                    add_edge(a, b, 1); add_edge(b, c, 1); add_edge(c, a, 1);
-                    if (insert(t)) ub = zero_time(rec[ri]); else st.zero++;
-                };
-                if (!crowded && least >= lo) {                  // usually the least triangle kills the edge
-                    const float hi = least * (1 + 4 * detail::EPS);
-                    k = K.select(G, least, hi, blocks.data(), nb, sel.data()); st.candidates += k;
-                    if (k > 1) std::sort(sel.begin(), sel.begin() + k, by_value);
-                    for (int i = 0; i < k && !stop; ++i) { treat(sel[i], G[sel[i]]); if (ntreated < 8) treated[ntreated++] = sel[i]; }
-                    lo = hi;
-                }
-                if (!stop && lo < top()) {
-                    k = K.select(G, lo, top(), blocks.data(), nb, sel.data()); st.candidates += k;
-                    // increasing value; a treated point r removes every candidate c with abc the largest face of abcr
-                    std::sort(sel.begin(), sel.begin() + k, by_value);
-                    for (int i = 0; i < k; ++i) { const int c = sel[i]; cy[i] = A[c]; cz[i] = B[c]; cg[i] = G[c]; alive[i] = 1; }
-                    auto remove = [&](int r, int from) {
-                        const float* R = row(r); for (int i = from; i < k; ++i) cw[i] = R[sel[i]];
-                        const int f = from / 16 * 16; for (int i = f; i < from; ++i) cw[i] = INFINITY;
-                        K.link(&cy[f], &cz[f], &cg[f], &cw[f], A[r], B[r], G[r], k - f, &alive[f]);
-                    };
-                    for (int i = 0; i < ntreated && k > 0; ++i) remove(treated[i], 0);
-                    int passes = 0;
-                    for (int i = 0; i < k && !stop; ++i) {
-                        if (!alive[i]) { st.link_skips++; continue; }
-                        treat(sel[i], cg[i]);
-                        if (!stop && i + 1 < k && passes < 24) { remove(sel[i], i + 1); ++passes; }
-                    }
-                }
+        scan(p, s, top, true);
+    }
+    // the candidates below 'top'; first: from the start (else only those from p.hi on, after a commit that left the edge alive)
+    void scan(Plan& p, Scratch& s, float top, bool first) const {
+        const Rec& R = rec[p.r]; const int a = R.a, b = R.b; const float x = row(a)[b]; const float* A = row(a); const float* B = row(b); float* G = s.g.data();
+        const int nb = K.blocks(&near[(size_t)a * nblk], &near[(size_t)b * nblk], top, nblk, s.blocks.data()); float least = INFINITY;
+        s.st.scans++;
+        p.lb = std::max(p.lb, K.scan(A, B, x, s.blocks.data(), nb, G, p.crowded ? top : INFINITY, &least));
+        // rows hold +inf at a and b themselves, which the scan sees as clearly obtuse
+        if (p.lb > top || least > top) return;
+        auto by_value = [G](int32_t u, int32_t v) { return G[u] < G[v] || (G[u] == G[v] && u < v); };
+        auto offer = [&](int c) { if (seen(a, c, G[c]) || seen(b, c, G[c])) { s.st.seen_skips++; return; } p.cand.push_back({c, G[c], value_triangle(a, b, c)}); };
+        float lo = first ? std::max((float)R.lim, p.lb) * (1 - 4 * detail::EPS) : p.hi;
+        if (first) {
+            s.ntreated = 0;
+            if (!p.crowded && least >= lo) {                    // the least triangles; usually they kill the edge
+                const float hi = least * (1 + 4 * detail::EPS);
+                const int k = K.select(G, least, hi, s.blocks.data(), nb, s.sel.data()); s.st.candidates += k;
+                if (k > 1) std::sort(s.sel.begin(), s.sel.begin() + k, by_value);
+                for (int i = 0; i < k; ++i) { offer(s.sel[i]); if (s.ntreated < 8) s.treated[s.ntreated++] = s.sel[i]; }
+                lo = hi;
+                // certain to end it when ab is the longest side: leave the rest until it is needed
+                const int c = s.sel[0]; if (A[c] < x && B[c] < x) { p.hi = hi; return; }
             }
         }
-        if (ub <= limit) { rec[ri].lim = ub; return; }
-        rec[ri].lim = std::max(limit, (double)lb * (1 - 2 * (double)detail::EPS)); st.parked++;
+        p.hi = top; if (lo >= top) return;
+        int k = K.select(G, lo, top, s.blocks.data(), nb, s.sel.data()); s.st.candidates += k;
+        // increasing value; a point r taken removes every candidate c with abc the largest face of abcr
+        std::sort(s.sel.begin(), s.sel.begin() + k, by_value);
+        for (int i = 0; i < k; ++i) { const int c = s.sel[i]; s.cy[i] = A[c]; s.cz[i] = B[c]; s.cg[i] = G[c]; s.alive[i] = 1; }
+        auto remove = [&](int r, float gr, int from) {
+            const float* W = row(r); for (int i = from; i < k; ++i) s.cw[i] = W[s.sel[i]];
+            const int f = from / 16 * 16; for (int i = f; i < from; ++i) s.cw[i] = INFINITY;
+            K.link(&s.cy[f], &s.cz[f], &s.cg[f], &s.cw[f], A[r], B[r], gr, k - f, &s.alive[f]);
+        };
+        if (first) for (int i = 0; i < s.ntreated && k > 0; ++i) remove(s.treated[i], G[s.treated[i]], 0);
+        int passes = 0;
+        for (int i = 0; i < k; ++i) {
+            if (!s.alive[i]) { s.st.link_skips++; continue; }
+            offer(s.sel[i]); if (i + 1 < k && passes < 24) { remove(s.sel[i], G[s.sel[i]], i + 1); ++passes; }
+        }
+    }
+    // carry the visit out
+    void commit(Plan& p) {
+        const int32_t ri = p.r; const int a = rec[ri].a, b = rec[ri].b; const double lim = rec[ri].lim;
+        if (p.renewed) store(rec[ri], p.nf);
+        if (!rec[ri].len) { rec[ri].lim = INF; return; }
+        double ub = zero_time(rec[ri]);
+        if (ub <= lim) { rec[ri].lim = INF; return; }
+        bool stop = false;
+        auto treat = [&]() {
+            for (const Cand& q : p.cand) {
+                // in increasing value: the first candidate that comes too late for the edge ends the list
+                if (q.g >= ub * (1 + (double)detail::EPS)) { stop = true; return; }
+                if (seen(a, q.c, q.g) || seen(b, q.c, q.g)) { st.seen_skips++; continue; }
+                if (q.t >= ub) continue;
+                resolve(a, q.c); resolve(b, q.c); st.reduced++;
+                add_edge(a, b, 1); add_edge(b, q.c, 1); add_edge(q.c, a, 1);
+                if (insert(q.t)) ub = zero_time(rec[ri]); else st.zero++;
+            }
+        };
+        treat();
+        const float top = (float)std::min(p.limit, ub) * (1 + detail::EPS);
+        if (!stop && p.hi > 0 && p.hi < top && p.lb <= top) { UseArena ua(S[0]); p.cand.clear(); scan(p, S[0], top, false); treat(); }
+        if (ub <= p.limit) { rec[ri].lim = ub; return; }
+        rec[ri].lim = std::max(p.limit, (double)p.lb * (1 - 2 * (double)detail::EPS)); st.parked++;
         if (ub > rec[ri].lim) parked.push({(float)rec[ri].lim, ri});
     }
-    std::vector<int32_t> blocks, alive; std::vector<float> cy, cz, cg, cw; int32_t treated[8]; int ntreated = 0;
+    // visits waiting to be planned together. A parked edge comes back no earlier than 4/3 of the position of its
+    // visit, so a batch that spans less than that never holds an edge twice.
+    std::vector<Plan> batch; size_t waiting = 0;
+    void enqueue(int32_t r, double front) {
+        if (waiting && (waiting == batch.size() || front > batch[0].front * 1.3)) flush();
+        batch[waiting].r = r; batch[waiting].front = front; ++waiting;
+    }
+    void flush() {
+        crew.each(waiting, 8, [&](size_t i, int th) { UseArena ua(S[th]); plan(batch[i], S[th]); });
+        for (size_t i = 0; i < waiting; ++i) commit(batch[i]);
+        waiting = 0;
+    }
     bool seen(int p, int q, float gc) const { const int32_t v = info[pairIdx(p, q)]; return v >= 0 && gc * (1 + 2 * (double)detail::EPS) < rec[v].lim && rec[v].lim != INF; }
 
-    size_t counted = 0;
-    double last_born_death(size_t born) { double t = 0; for (; counted < born; ++counted) t = std::max(t, death[counted]); return t; }
+    // A crowded edge is a combination of generators no longer than itself. If all of those are dead at the value where
+    // it is due, its normal form is 0 there and it needs no visit. 'last' is the running maximum of the deaths in
+    // order of birth, refreshed now and then: deaths only move down, so an old one is safe.
+    std::vector<double> last; std::vector<int32_t> upto;          // upto[k]: generators at most as long as an edge with key key0 + k
+    size_t done = 0;                                             // the first 'done' generators are dead at the position of the sweep
+    void refresh(double x) {
+        while (done < gen.size() && last[done + 1] <= x) ++done;
+        double m = last[done]; for (size_t i = done; i < gen.size(); ++i) { m = std::max(m, death[i]); last[i + 1] = m; }
+    }
+    bool settled(float len, double x) const {
+        const uint32_t k = key(len); if (k < key0) return last[upto[0]] <= x;
+        return last[upto[std::min<size_t>(k - key0, upto.size() - 1)]] <= x;
+    }
     void sweep() {
-        g.assign(stride, 0); sel.assign(stride, 0); blocks.assign(nblk + 1, 0); alive.assign(stride + 64, 0);
-        for (auto* p : {&cy, &cz, &cg, &cw}) p->assign(stride + 64, 0);
-        size_t live = 0; double deadAt = -1;
-        size_t born = 0; double dead = 0;                       // every generator born so far is dead at 'dead'
+        for (Scratch& s : S) {
+            s.g.assign(stride, 0); s.sel.assign(stride, 0); s.blocks.assign(nblk + 1, 0); s.alive.assign(stride + 64, 0);
+            for (auto* p : {&s.cy, &s.cz, &s.cg, &s.cw}) p->assign(stride + 64, 0);
+        }
+        batch.resize(crew.size() == 1 ? 1 : 128 * (size_t)crew.size());
+        last.assign(gen.size() + 1, INF); last[0] = 0; refresh(0); upto.assign(std::max<size_t>(1, bucket.size()), 0);
+        for (size_t k = 0, i = 0; k < upto.size(); ++k) { const double hi = unkey(key0 + (uint32_t)k + 1) * (1 + 4 * (double)detail::EPS); while (i < gen.size() && gen[i].f <= hi) ++i; upto[k] = (int32_t)i; }
+        double fresh = 0;
         for (size_t k = 0; k + 1 < bucket.size(); ++k) {
-            const double x = unkey(key0 + (uint32_t)k), hi = unkey(key0 + (uint32_t)k + 1);          // keys in [x, hi)
-            while (!parked.empty() && parked.top().key <= x) { const Park p = parked.top(); parked.pop(); visit(p.r, std::max(x, (double)p.key)); }
+            const double x = unkey(key0 + (uint32_t)k);          // keys in [x, next)
+            while (!parked.empty() && parked.top().key <= x) { const Park p = parked.top(); parked.pop(); enqueue(p.r, std::max(x, (double)p.key)); }
             if (bucket[k] == bucket[k + 1]) continue;
-            while (born < gen.size() && gen[born].f <= hi * (1 + (double)detail::EPS)) ++born;
-            while (live < born && death[live] < INF) ++live;    // the dead stay dead, and only die earlier
-            if (live < born) dead = INF;
-            else if (x > deadAt * 1.005) { deadAt = x; dead = 0; for (size_t j = 0; j < born; ++j) dead = std::max(dead, death[j]); }
-            else dead = std::max(dead, last_born_death(born));
-            if (dead <= x && born == gen.size()) break;
+            if (x > fresh * 1.01) { flush(); refresh(x); fresh = x; if (last.back() <= x) break; }          // everything is dead
             for (size_t i = bucket[k]; i < bucket[k + 1]; ++i) {
                 const uint32_t pq = stream[i]; const int a = (int)(pq / (uint32_t)n), b = (int)(pq % (uint32_t)n);
                 const int32_t v = info[pairIdx(a, b)];
-                if (v == ZERO || (v < ZERO && dead <= x)) continue;
+                if (v == ZERO || (v < ZERO && settled(row(a)[b], x))) continue;
                 const int32_t r = resolve(a, b);
-                if (r != ZERO) { rec[r].lim = x; visit(r, x); }         // no critical triangle on it below x
+                if (r != ZERO) { rec[r].lim = x; enqueue(r, x); }       // no critical triangle on it below x
             }
         }
-        while (!parked.empty()) { const Park p = parked.top(); parked.pop(); visit(p.r, p.key); }
+        for (;;) {
+            if (parked.empty()) flush();
+            if (parked.empty()) break;
+            const Park p = parked.top(); if (waiting && p.key > batch[0].front * 1.3) { flush(); continue; }
+            parked.pop(); enqueue(p.r, p.key);
+        }
+        for (Scratch& s : S) { st.visits += s.st.visits; st.scans += s.st.scans; st.climbs += s.st.climbs; st.candidates += s.st.candidates; st.link_skips += s.st.link_skips; st.seen_skips += s.st.seen_skips; }
     }
 
     // ---------------------------------------------------------------- output

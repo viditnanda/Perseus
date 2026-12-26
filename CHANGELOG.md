@@ -38,6 +38,7 @@
   nonzero is now an error. The default is still `maxdim = 2`.
 * The Delaunay and explicit engines decide most predicates with a Cholesky solve and an error bound, in double or double-double.
 * `--engine` is now honoured for points in R³ on the command line, as it was in Python.
+* The edge engine runs on all cores (`--threads`, `threads=`): distances, critical edges and the planning of the sweep.
 * Benchmarks against Veločech: `bench/cech_rd/vs_velocech.py`.
 
 ### Python wheels for Windows, Python 3.14 and Linux on ARM (new)
