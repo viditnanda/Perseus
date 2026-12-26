@@ -111,6 +111,33 @@ template <class Sign> inline double settle(DD v, Sign sgn_minus) {
     return ((s > 0) == (nb > v.h)) ? nb : v.h;
 }
 
+// f of an edge and of a triangle (squared diameters of the smallest enclosing balls), exact and then rounded to
+// the nearest double. They need an arena (cech3::detail::arena()) for the rare exact decision.
+inline double rounded_edge(const double* a, const double* b, int d) {
+    const DD v = sqdist(a, b, d); double r;
+    if (!round_dd(v, r)) {
+        X3::Scope sc; const X3::EX E = sqdist_ex(a, b, d);
+        r = settle(v, [&](double h, double hf) { return X3::sgn_n(E - X3::EX{X3::const_exp(h)} - X3::EX{X3::const_exp(hf)}); });
+    }
+    return r;
+}
+inline double rounded_triangle(const double* a, const double* b, const double* c, int d) {
+    typedef X3::EX EX;
+    const double* U[4] = {a, b, a, a}; const double* V[4] = {b, c, c, c}; DD v[4]; sqdist4(U, V, d, v);
+    int o[3] = {0, 1, 2};
+    std::sort(o, o + 3, [&](int i, int j) { return v[i].h != v[j].h ? v[i].h < v[j].h : v[i].l < v[j].l; });
+    const DD x = v[o[0]], y = v[o[1]], z = v[o[2]];
+    const DD t = add(add(x, y), neg(z));                         // <= 0: not acute, the longest side is a diameter
+    if (t.h <= z.h * 0x1p-78) return rounded_edge(U[o[2]], V[o[2]], d);
+    const DD xy4 = scale2(mul(x, y), 4), q = div(mul(xy4, z), add(xy4, neg(mul(t, t)))); double r;
+    if (!round_dd(q, r)) {
+        X3::Scope sc; EX E[3]; for (int i = 0; i < 3; ++i) E[i] = sqdist_ex(U[o[i]], V[o[i]], d);
+        EX T = E[0] + E[1] - E[2], F = E[0] * E[1] * EX{X3::const_exp(4)}, den = F - T * T, num = F * E[2];
+        r = settle(q, [&](double h, double hf) { return X3::sgn_n(num - den * EX{X3::const_exp(h)} - den * EX{X3::const_exp(hf)}); });
+    }
+    return r;
+}
+
 // ---------------------------------------------------------------- vector kernels
 // Written once with compiler vector extensions, for a vector of VB bytes; instantiated for AVX-512, AVX2 and the
 // baseline, and chosen at run time (Kernels::get), so that a portable build is as fast as a native one.
@@ -372,30 +399,8 @@ private:
     }
 
     double dist(int a, int b) const { double s = 0; const double* A = P(a); const double* B = P(b); for (int c = 0; c < d; ++c) { double z = A[c] - B[c]; s += z * z; } return s; }
-    double value_edge(int a, int b) const {
-        detail::DD v = detail::sqdist(P(a), P(b), d); double r;
-        if (!detail::round_dd(v, r)) {
-            cech3::detail::Scope sc; auto E = detail::sqdist_ex(P(a), P(b), d);
-            r = detail::settle(v, [&](double h, double hf) { return cech3::detail::sgn_n(E - cech3::detail::EX{cech3::detail::const_exp(h)} - cech3::detail::EX{cech3::detail::const_exp(hf)}); });
-        }
-        return r * unit;
-    }
-    double value_triangle(int a, int b, int c) const {
-        using namespace detail; typedef X3::EX EX;
-        const double* U[4] = {P(a), P(b), P(a), P(a)}; const double* V[4] = {P(b), P(c), P(c), P(c)}; DD v[4]; sqdist4(U, V, d, v);
-        const int pr[3][2] = {{a, b}, {b, c}, {a, c}}; int o[3] = {0, 1, 2};
-        std::sort(o, o + 3, [&](int i, int j) { return v[i].h != v[j].h ? v[i].h < v[j].h : v[i].l < v[j].l; });
-        const DD x = v[o[0]], y = v[o[1]], z = v[o[2]];
-        const DD t = add(add(x, y), neg(z));                     // <= 0: not acute, the longest side is a diameter
-        if (t.h <= z.h * 0x1p-78) return value_edge(pr[o[2]][0], pr[o[2]][1]);
-        const DD xy4 = scale2(mul(x, y), 4), q = div(mul(xy4, z), add(xy4, neg(mul(t, t)))); double r;
-        if (!round_dd(q, r)) {
-            X3::Scope sc; EX E[3]; for (int i = 0; i < 3; ++i) E[i] = sqdist_ex(P(pr[o[i]][0]), P(pr[o[i]][1]), d);
-            EX T = E[0] + E[1] - E[2], F = E[0] * E[1] * EX{X3::const_exp(4)}, den = F - T * T, num = F * E[2];
-            r = settle(q, [&](double h, double hf) { return X3::sgn_n(num - den * EX{X3::const_exp(h)} - den * EX{X3::const_exp(hf)}); });
-        }
-        return r * unit;
-    }
+    double value_edge(int a, int b) const { return detail::rounded_edge(P(a), P(b), d) * unit; }
+    double value_triangle(int a, int b, int c) const { return detail::rounded_triangle(P(a), P(b), P(c), d) * unit; }
 
     // ---------------------------------------------------------------- crowded edges, spanning tree, generators
     std::vector<float> low;                                     // per pair: no critical triangle on it below this value

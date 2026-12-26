@@ -305,7 +305,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
         info["dimension"] = D; info["points"] = s.input_points; info["duplicates"] = s.duplicates;
         info["engine"] = c.engine; info["reason"] = c.reason; info["lazy_gave_up"] = gave_up;
         if (c.engine == "explicit") { info["threshold"] = c.threshold; info["rounds"] = c.rounds; }
-        if (c.engine == "delaunay") info["delaunay_simplices"] = s.delaunay_simplices;
+        if (c.engine == "delaunay" || c.engine == "plane") info["delaunay_simplices"] = s.delaunay_simplices;
         py::list cc; for (int k = 0; k <= std::min(cechd::MAXV - 1, md + 1); ++k) cc.append(s.critical[k]); info["critical_cells"] = py::tuple(cc);
         return info;
     };
@@ -315,7 +315,8 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
         catch (const cechd::Builder::BudgetExceeded&) { gave_up = true; py::gil_scoped_release nogil; ch = cechd::explicit_certified(X, D, md, sc, co, std::sqrt(ch.lazy->max_critical_r2())); }
     }
     py::dict info = info_of(ch);
-    FilteredComplex C = std::move(ch.complex);
+    if (ch.plane && !integral && image.is_none() && !o.torsion) { res = solve(*ch.plane, o); res["cech"] = info; return res; }
+    FilteredComplex C = ch.plane ? ch.plane->complex() : std::move(ch.complex);
     if (integral || !image.is_none() || o.torsion) res = solve_chain(std::move(C), md, false, "auto", true, integral, image, o);
     else {
         Prepared P(C); FilteredComplex().dim.swap(C.dim);
@@ -329,7 +330,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
 static py::dict solve_cech(py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, const std::string& scale,
                            bool integral, py::object image, const SolveOpts& o, const std::string& engine = "auto") {
     if (points.ndim() != 2 || points.shape(1) < 1) throw std::invalid_argument("cech: points must be an (n, d) array");
-    if (engine != "auto" && engine != "edges" && engine != "delaunay" && engine != "lazy" && engine != "explicit") throw std::invalid_argument("cech: engine must be 'auto', 'edges', 'delaunay', 'lazy' or 'explicit'");
+    if (engine != "auto" && engine != "plane" && engine != "edges" && engine != "delaunay" && engine != "lazy" && engine != "explicit") throw std::invalid_argument("cech: engine must be 'auto', 'plane', 'edges', 'delaunay', 'lazy' or 'explicit'");
     if (points.shape(1) != 3 || (engine != "auto" && engine != "delaunay")) return solve_cech_any(points, maxdim, scale, engine, integral, image, o);
     std::vector<double> xyz(points.data(), points.data() + points.size());
     int md = std::max(0, std::min(maxdim, 2));
@@ -600,7 +601,7 @@ PYBIND11_MODULE(_perseus, m) {
        "up to d - 1 (there is no homology above), at most 10.\n"
        "Computed on the discrete gradient of the Cech radius function over Z (exact predicates; no general position\n"
        "assumed), so coeff, mode, integral, image and torsion work as for any explicit complex.\n"
-       "engine: 'auto' (default), 'edges' (H0 and H1 only; under auto for d >= 5, and d = 4 up to 6000 points), 'delaunay'\n"
+       "engine: 'auto' (default), 'plane' (R^2: union-find and duality), 'edges' (H0 and H1 only; under auto for d >= 5, and d = 4 up to 6000 points), 'delaunay'\n"
        "(critical faces of the Delaunay triangulation; under auto for d <= 5, d = 6 for maxdim >= 2, and maxdim > 3), 'lazy' (lazy cohomology, for high dimension) or 'explicit' (the Morse\n"
        "complex below a certified threshold). r['cech'] reports the engine, the critical cells and the timings.");
 
