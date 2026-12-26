@@ -70,15 +70,15 @@ static const char* USAGE =
 "                   maxdim defaults to 2; any degree up to d - 1 can be asked for (at most 10). Exact\n"
 "                   predicates, no general position assumed; the\n"
 "                   filtration is reduced by its discrete gradient, so --coeff, --mode, --integral and --torsion\n"
-"                   all apply. Engines (--engine): R^3 has its own; elsewhere auto chooses between\n"
+"                   all apply. Engines (--engine): plane in R^2; R^3 has its own; elsewhere auto chooses between\n"
 "                   edges (maxdim <= 1), delaunay (d <= 5, d = 6 for maxdim >= 2, and degrees above 3), lazy\n"
 "                   (high dimension) and explicit (a certified threshold), see TECHNIQUES.md\n"
 "  --scale s        cech/alpha values: radius (default) | squared (r^2, GUDHI's alpha convention) | diameter\n"
 "  --periodic a,b   cubical/npy: periodic axes (0-based)\n"
 "  --no-classify    Q mode: list candidate primes but do not rerun to classify them\n"
 "  --zero-length    keep zero-length intervals (explicit complexes)\n"
-"  --threads n      threads for 3D and 4D cubical grids, prime classification and independent Rips\n"
-"                   components (default: all cores)\n"
+"  --threads n      threads for 3D and 4D cubical grids, Cech H0-H1 (edges), prime classification and\n"
+"                   independent Rips components (default: all cores)\n"
 "  --collapse c     Rips/flag: auto | on | full | off   iterated edge collapse (Boissonnat-Pritam,\n"
 "                   Glisse-Pritam); auto = on for maxdim >= 2 when it removes enough edges\n"
 "  --engine e       Rips/flag: auto | implicit (n x n tables) | lists (the same engine on neighbour\n"
@@ -537,25 +537,30 @@ int main(int argc, char** argv) {
             // Cech / alpha filtration of points; in R^3 as its Morse complex over Z (cech3.hpp)
             RipsInput P = read_points(is);
             if (o.maxdim < 0) o.maxdim = 2;
-            if (o.engine != "auto" && o.engine != "edges" && o.engine != "delaunay" && o.engine != "lazy" && o.engine != "explicit") { fprintf(stderr, "--engine with --filtration %s: auto, edges, delaunay, lazy or explicit\n", o.filtration.c_str()); return 1; }
+            if (o.engine != "auto" && o.engine != "plane" && o.engine != "edges" && o.engine != "delaunay" && o.engine != "lazy" && o.engine != "explicit") { fprintf(stderr, "--engine with --filtration %s: auto, plane, edges, delaunay, lazy or explicit\n", o.filtration.c_str()); return 1; }
             if (P.n > 0 && (P.pdim != 3 || (o.engine != "auto" && o.engine != "delaunay"))) {
                 // R^d (cech_any.hpp): the Delaunay route, the lazy engine, or the explicit Morse complex at a certified threshold
                 const int D = P.pdim; const cechd::Scale sc = cech3::parse_scale(o.scale);
                 o.maxdim = cechd::relevant_degree(o.maxdim, D, P.pts.size() / D);
                 cechd::ChooseOptions co; co.engine = o.engine; co.coeff = o.coeff.empty() ? "Q" : o.coeff; co.fp = o.fp;
-                co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads;
+                co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads; co.threads = o.threads;
                 auto tc0 = std::chrono::steady_clock::now();
                 auto report = [&](const cechd::Choice& ch, const char* extra) {
                     if (!o.stats) return;
                     const cechd::Stats& s = ch.lazy ? ch.lazy->stats() : ch.stats;
                     fprintf(stderr, "  [cech in R^%d: %zu points (%zu duplicates removed); engine %s (%s)%s", D, s.input_points, s.duplicates, ch.engine.c_str(), ch.reason.c_str(), extra);
                     if (ch.engine == "explicit") fprintf(stderr, "; threshold %.6g after %d round%s", ch.threshold, ch.rounds, ch.rounds == 1 ? "" : "s");
-                    if (ch.engine == "delaunay") fprintf(stderr, "; %zu Delaunay simplices, triangulate %.3f s", s.delaunay_simplices, s.t_triangulate);
+                    if (ch.engine == "delaunay" || ch.engine == "plane") fprintf(stderr, "; %zu Delaunay simplices, triangulate %.3f s", s.delaunay_simplices, s.t_triangulate);
                     fprintf(stderr, "; critical cells"); for (int k = 0; k <= std::min(cechd::MAXV - 1, o.maxdim + 1); ++k) fprintf(stderr, " %zu", s.critical[k]);
                     fprintf(stderr, "; %.3f s]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - tc0).count());
                 };
                 cechd::Choice ch = cechd::choose(P.pts, D, o.maxdim, sc, co);
                 if (ch.lazy && (o.integral || o.image || o.torsion)) ch = cechd::explicit_certified(P.pts, D, o.maxdim, sc, co, std::sqrt(ch.lazy->max_critical_r2()));   // these need the complex
+                if (ch.plane) {
+                    report(ch, "");
+                    if (!o.integral && !o.image && !o.torsion) return solve(*ch.plane, o);
+                    in.complex = ch.plane->complex(); goto built;
+                }
                 if (ch.lazy) {
                     report(ch, "");
                     try { return solve(*ch.lazy, o); }
