@@ -1,0 +1,522 @@
+[
+ {
+  "case": "noisy circle",
+  "maxdim": 1,
+  "points": 20,
+  "agree": true,
+  "ripser_py": 0.00017078200016840128,
+  "perseus": 3.683599970827345e-05,
+  "ripser_py_cocycles": 0.0001816000003600493,
+  "perseus_cocycles": 4.8025000069173984e-05
+ },
+ {
+  "case": "noisy circle",
+  "maxdim": 1,
+  "points": 50,
+  "agree": true,
+  "ripser_py": 0.0005144529995959601,
+  "perseus": 0.00010144699990632944,
+  "ripser_py_cocycles": 0.0005469429997901898,
+  "perseus_cocycles": 0.00012837800022680312
+ },
+ {
+  "case": "noisy circle",
+  "maxdim": 1,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.0022747739994883887,
+  "perseus": 0.0004986359999747947,
+  "ripser_py_cocycles": 0.00236177700026019,
+  "perseus_cocycles": 0.0005931940004302305
+ },
+ {
+  "case": "noisy circle",
+  "maxdim": 1,
+  "points": 200,
+  "agree": true,
+  "ripser_py": 0.01925491099973442,
+  "perseus": 0.004233087000102387,
+  "ripser_py_cocycles": 0.01941876700038847,
+  "perseus_cocycles": 0.0045262059993547155
+ },
+ {
+  "case": "noisy circle",
+  "maxdim": 1,
+  "points": 400,
+  "agree": true,
+  "ripser_py": 0.07916027600003872,
+  "perseus": 0.014709852999658324,
+  "ripser_py_cocycles": 0.08050938100041094,
+  "perseus_cocycles": 0.01560494400018797
+ },
+ {
+  "case": "noisy circle",
+  "maxdim": 1,
+  "points": 800,
+  "agree": true,
+  "ripser_py": 1.0688802699996813,
+  "perseus": 0.13820016299996496,
+  "ripser_py_cocycles": 1.0455735949999507,
+  "perseus_cocycles": 0.14233504099956917
+ },
+ {
+  "case": "torus in R^3",
+  "maxdim": 1,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.0021094229996379,
+  "perseus": 0.00032920000012381934,
+  "ripser_py_cocycles": 0.0022146390001580585,
+  "perseus_cocycles": 0.0004486539992285543
+ },
+ {
+  "case": "torus in R^3",
+  "maxdim": 1,
+  "points": 400,
+  "agree": true,
+  "ripser_py": 0.09219178399962402,
+  "perseus": 0.010328047000257357,
+  "ripser_py_cocycles": 0.0945580899997367,
+  "perseus_cocycles": 0.011187019999852055
+ },
+ {
+  "case": "torus in R^3",
+  "maxdim": 1,
+  "points": 1000,
+  "agree": true,
+  "ripser_py": 1.6170866269994804,
+  "perseus": 0.10478525000053196,
+  "ripser_py_cocycles": 1.3409477539998989,
+  "perseus_cocycles": 0.11352330299996538
+ },
+ {
+  "case": "torus in R^3",
+  "maxdim": 1,
+  "points": 2000,
+  "agree": true,
+  "ripser_py": 15.683116715999859,
+  "perseus": 1.2667168019997916,
+  "ripser_py_cocycles": 15.182848407000165,
+  "perseus_cocycles": 1.320167866999327
+ },
+ {
+  "case": "cube in R^10",
+  "maxdim": 1,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.0023225180002555135,
+  "perseus": 0.0003360979999342817,
+  "ripser_py_cocycles": 0.002581683000244084,
+  "perseus_cocycles": 0.0006248079998840694
+ },
+ {
+  "case": "cube in R^10",
+  "maxdim": 1,
+  "points": 400,
+  "agree": true,
+  "ripser_py": 0.06827046099988365,
+  "perseus": 0.004423235000103887,
+  "ripser_py_cocycles": 0.07056377100070677,
+  "perseus_cocycles": 0.006263843999477103
+ },
+ {
+  "case": "cube in R^10",
+  "maxdim": 1,
+  "points": 1000,
+  "agree": true,
+  "ripser_py": 0.5439937599994664,
+  "perseus": 0.02910739300023124,
+  "ripser_py_cocycles": 0.5578749460000836,
+  "perseus_cocycles": 0.04249520700068388
+ },
+ {
+  "case": "random distances",
+  "maxdim": 1,
+  "points": 50,
+  "agree": true,
+  "ripser_py": 0.002548575000218989,
+  "perseus": 0.00020383599985507317,
+  "ripser_py_cocycles": 0.0029098209997755475,
+  "perseus_cocycles": 0.0005135090004841913
+ },
+ {
+  "case": "random distances",
+  "maxdim": 1,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.03355090800050675,
+  "perseus": 0.0011453730003267992,
+  "ripser_py_cocycles": 0.03557499600083247,
+  "perseus_cocycles": 0.0022579310007131426
+ },
+ {
+  "case": "random distances",
+  "maxdim": 1,
+  "points": 200,
+  "agree": true,
+  "ripser_py": 4.440336244000719,
+  "perseus": 0.026856362000216905,
+  "ripser_py_cocycles": 4.372690397000042,
+  "perseus_cocycles": 0.04460791099972994
+ },
+ {
+  "case": "correlations of noise",
+  "maxdim": 1,
+  "points": 50,
+  "agree": true,
+  "ripser_py": 0.0010506070002520573,
+  "perseus": 0.00011532699954841519,
+  "ripser_py_cocycles": 0.0012442389997886494,
+  "perseus_cocycles": 0.0003075260001423885
+ },
+ {
+  "case": "correlations of noise",
+  "maxdim": 1,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.007168107000325108,
+  "perseus": 0.0005051520001870813,
+  "ripser_py_cocycles": 0.007881717000600474,
+  "perseus_cocycles": 0.001134293000177422
+ },
+ {
+  "case": "correlations of noise",
+  "maxdim": 1,
+  "points": 200,
+  "agree": true,
+  "ripser_py": 0.10164587599956576,
+  "perseus": 0.0024496389996784274,
+  "ripser_py_cocycles": 0.1051824599999236,
+  "perseus_cocycles": 0.004455063999557751
+ },
+ {
+  "case": "random graph, path lengths",
+  "maxdim": 1,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.004625990000022284,
+  "perseus": 0.0002561979999882169,
+  "ripser_py_cocycles": 0.004905621000034444,
+  "perseus_cocycles": 0.00047927600007824367
+ },
+ {
+  "case": "random graph, path lengths",
+  "maxdim": 1,
+  "points": 300,
+  "agree": true,
+  "ripser_py": 0.2015552579996438,
+  "perseus": 0.003396564000468061,
+  "ripser_py_cocycles": 0.20412729200052127,
+  "perseus_cocycles": 0.004668515000048501
+ },
+ {
+  "case": "square grid",
+  "maxdim": 1,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.0015984090005076723,
+  "perseus": 0.00016198400044231676,
+  "ripser_py_cocycles": 0.0017554949999976088,
+  "perseus_cocycles": 0.00031911600035527954
+ },
+ {
+  "case": "square grid",
+  "maxdim": 1,
+  "points": 400,
+  "agree": true,
+  "ripser_py": 0.052690784000333224,
+  "perseus": 0.002313011000296683,
+  "ripser_py_cocycles": 0.05348213099932764,
+  "perseus_cocycles": 0.003199728000254254
+ },
+ {
+  "case": "8 clusters in R^5",
+  "maxdim": 1,
+  "points": 200,
+  "agree": true,
+  "ripser_py": 0.0038414600003306987,
+  "perseus": 0.0005356050005502766,
+  "ripser_py_cocycles": 0.0040051709993349505,
+  "perseus_cocycles": 0.0007412550003209617
+ },
+ {
+  "case": "8 clusters in R^5",
+  "maxdim": 1,
+  "points": 800,
+  "agree": true,
+  "ripser_py": 0.09400500300034764,
+  "perseus": 0.009614452000278106,
+  "ripser_py_cocycles": 0.09537751300013042,
+  "perseus_cocycles": 0.011370085999260482
+ },
+ {
+  "case": "sphere",
+  "maxdim": 2,
+  "points": 20,
+  "agree": true,
+  "ripser_py": 0.0003634269996837247,
+  "perseus": 5.426499956229236e-05,
+  "ripser_py_cocycles": 0.00039060400013113394,
+  "perseus_cocycles": 7.87879998824792e-05
+ },
+ {
+  "case": "sphere",
+  "maxdim": 2,
+  "points": 30,
+  "agree": true,
+  "ripser_py": 0.0011203650001334609,
+  "perseus": 0.00019212999995943392,
+  "ripser_py_cocycles": 0.001178561999950034,
+  "perseus_cocycles": 0.00024713400034670485
+ },
+ {
+  "case": "sphere",
+  "maxdim": 2,
+  "points": 60,
+  "agree": true,
+  "ripser_py": 0.008396283000365656,
+  "perseus": 0.0009039389997269609,
+  "ripser_py_cocycles": 0.008629482999822358,
+  "perseus_cocycles": 0.00103652100006002
+ },
+ {
+  "case": "sphere",
+  "maxdim": 2,
+  "points": 120,
+  "agree": true,
+  "ripser_py": 0.1266363150007237,
+  "perseus": 0.017591871000149695,
+  "ripser_py_cocycles": 0.12855871099964133,
+  "perseus_cocycles": 0.018132075999346853
+ },
+ {
+  "case": "sphere",
+  "maxdim": 2,
+  "points": 200,
+  "agree": true,
+  "ripser_py": 0.5287840710007004,
+  "perseus": 0.08274884299953555,
+  "ripser_py_cocycles": 0.5322326079995037,
+  "perseus_cocycles": 0.08350874400002795
+ },
+ {
+  "case": "torus in R^3",
+  "maxdim": 2,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.019927036999433767,
+  "perseus": 0.0007231609997688793,
+  "ripser_py_cocycles": 0.020164831000329286,
+  "perseus_cocycles": 0.0008854259995132452
+ },
+ {
+  "case": "torus in R^3",
+  "maxdim": 2,
+  "points": 200,
+  "agree": true,
+  "ripser_py": 0.17484349299957103,
+  "perseus": 0.005996087999847077,
+  "ripser_py_cocycles": 0.1754186349999145,
+  "perseus_cocycles": 0.006444483999985096
+ },
+ {
+  "case": "cube in R^6",
+  "maxdim": 2,
+  "points": 50,
+  "agree": true,
+  "ripser_py": 0.0021535340001719305,
+  "perseus": 0.00018458900012774393,
+  "ripser_py_cocycles": 0.0022632480004176614,
+  "perseus_cocycles": 0.0002936689998023212
+ },
+ {
+  "case": "cube in R^6",
+  "maxdim": 2,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.015171122999163345,
+  "perseus": 0.0008622320001450134,
+  "ripser_py_cocycles": 0.01550843199947849,
+  "perseus_cocycles": 0.001167266000265954
+ },
+ {
+  "case": "cube in R^6",
+  "maxdim": 2,
+  "points": 200,
+  "agree": true,
+  "ripser_py": 0.17292209900006128,
+  "perseus": 0.005754582000008668,
+  "ripser_py_cocycles": 0.1736103749999529,
+  "perseus_cocycles": 0.0064872200000536395
+ },
+ {
+  "case": "random distances",
+  "maxdim": 2,
+  "points": 20,
+  "agree": true,
+  "ripser_py": 0.0005732409999836818,
+  "perseus": 0.00013614699946629116,
+  "ripser_py_cocycles": 0.0006793100001232233,
+  "perseus_cocycles": 0.0002253639995615231
+ },
+ {
+  "case": "random distances",
+  "maxdim": 2,
+  "points": 40,
+  "agree": true,
+  "ripser_py": 0.010297718999936478,
+  "perseus": 0.0027356069995221333,
+  "ripser_py_cocycles": 0.011424258999795711,
+  "perseus_cocycles": 0.0032016420000218204
+ },
+ {
+  "case": "random distances",
+  "maxdim": 2,
+  "points": 60,
+  "agree": true,
+  "ripser_py": 0.04570134099958523,
+  "perseus": 0.015281406000212883,
+  "ripser_py_cocycles": 0.049327658000038355,
+  "perseus_cocycles": 0.017091950000576617
+ },
+ {
+  "case": "random distances",
+  "maxdim": 2,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 3.2421434189991487,
+  "perseus": 0.5257395549997455,
+  "ripser_py_cocycles": 3.324833681999735,
+  "perseus_cocycles": 0.5331809589997647
+ },
+ {
+  "case": "correlations of noise",
+  "maxdim": 2,
+  "points": 30,
+  "agree": true,
+  "ripser_py": 0.0012397850005072542,
+  "perseus": 0.00030645300012110965,
+  "ripser_py_cocycles": 0.0014062400005059317,
+  "perseus_cocycles": 0.0004848949993174756
+ },
+ {
+  "case": "correlations of noise",
+  "maxdim": 2,
+  "points": 60,
+  "agree": true,
+  "ripser_py": 0.017153228000097442,
+  "perseus": 0.003757991999918886,
+  "ripser_py_cocycles": 0.018654989000424393,
+  "perseus_cocycles": 0.0045829819991922705
+ },
+ {
+  "case": "correlations of noise",
+  "maxdim": 2,
+  "points": 90,
+  "agree": true,
+  "ripser_py": 0.08038317400041706,
+  "perseus": 0.014725146000273526,
+  "ripser_py_cocycles": 0.08457983099924604,
+  "perseus_cocycles": 0.016708498999832955
+ },
+ {
+  "case": "random graph, path lengths",
+  "maxdim": 2,
+  "points": 50,
+  "agree": true,
+  "ripser_py": 0.005078448000858771,
+  "perseus": 0.0003718529997058795,
+  "ripser_py_cocycles": 0.005275277999317041,
+  "perseus_cocycles": 0.0005368229994928697
+ },
+ {
+  "case": "random graph, path lengths",
+  "maxdim": 2,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.11607343900050182,
+  "perseus": 0.004764401000102225,
+  "ripser_py_cocycles": 0.1189840090000871,
+  "perseus_cocycles": 0.00528697000027023
+ },
+ {
+  "case": "Hamming, 12 bits",
+  "maxdim": 2,
+  "points": 50,
+  "agree": true,
+  "ripser_py": 0.0077843210001447005,
+  "perseus": 0.0006802929992772988,
+  "ripser_py_cocycles": 0.008011224999791011,
+  "perseus_cocycles": 0.0007954510001582094
+ },
+ {
+  "case": "Hamming, 12 bits",
+  "maxdim": 2,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.0912610389996189,
+  "perseus": 0.005431913999927929,
+  "ripser_py_cocycles": 0.09327403399947798,
+  "perseus_cocycles": 0.006029895000210672
+ },
+ {
+  "case": "square grid",
+  "maxdim": 2,
+  "points": 49,
+  "agree": true,
+  "ripser_py": 0.0025370769999426557,
+  "perseus": 6.630200005020015e-05,
+  "ripser_py_cocycles": 0.002595224999822676,
+  "perseus_cocycles": 0.00013720199967792723
+ },
+ {
+  "case": "square grid",
+  "maxdim": 2,
+  "points": 100,
+  "agree": true,
+  "ripser_py": 0.03489609200005361,
+  "perseus": 0.00029630999961227644,
+  "ripser_py_cocycles": 0.034526225000263366,
+  "perseus_cocycles": 0.0004608749995895778
+ },
+ {
+  "case": "8 clusters in R^5",
+  "maxdim": 2,
+  "points": 80,
+  "agree": true,
+  "ripser_py": 0.008566169000005175,
+  "perseus": 0.00015039900063129608,
+  "ripser_py_cocycles": 0.008598916000664758,
+  "perseus_cocycles": 0.00021469100011017872
+ },
+ {
+  "case": "8 clusters in R^5",
+  "maxdim": 2,
+  "points": 160,
+  "agree": true,
+  "ripser_py": 0.06973405700045987,
+  "perseus": 0.0006341809994410141,
+  "ripser_py_cocycles": 0.06981151999934809,
+  "perseus_cocycles": 0.0007982300003277487
+ },
+ {
+  "case": "sphere",
+  "maxdim": 3,
+  "points": 20,
+  "agree": true,
+  "ripser_py": 0.0010756100000435254,
+  "perseus": 7.668400030524936e-05,
+  "ripser_py_cocycles": 0.0011047230000258423,
+  "perseus_cocycles": 0.00012124299973947927
+ },
+ {
+  "case": "sphere",
+  "maxdim": 3,
+  "points": 50,
+  "agree": true,
+  "ripser_py": 0.036987553999097145,
+  "perseus": 0.0014808109999648877,
+  "ripser_py_cocycles": 0.037191591000009794,
+  "perseus_cocycles": 0.0016578510003455449
+ }
+]

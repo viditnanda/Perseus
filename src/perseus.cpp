@@ -18,6 +18,7 @@
 #include "perseus/cech3.hpp"
 #include "perseus/cech_any.hpp"
 #include "perseus/cycles.hpp"
+#include <memory>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -79,9 +80,8 @@ static const char* USAGE =
 "                   components (default: all cores)\n"
 "  --collapse c     Rips/flag: auto | on | full | off   iterated edge collapse (Boissonnat-Pritam,\n"
 "                   Glisse-Pritam); auto = on for maxdim >= 2 when it removes enough edges\n"
-"  --engine e       Rips/flag: auto | implicit | sparse (explicit flag complex from the radius graph;\n"
-"                   auto picks sparse when the flag complex is small next to n^2: n >= 2048,\n"
-"                   average degree <= 64, at most n^2/50 simplices)\n"
+"  --engine e       Rips/flag: auto | implicit (n x n tables) | lists (the same engine on neighbour\n"
+"                   lists; auto picks it for average degree <= n/100) | sparse (build the flag complex)\n"
 "                   cubical/npy: auto | planar (2D, no periodic axes: union-finds and duality)\n"
 "                   | morse (discrete gradient; dimensions 2-4, no periodic axes) | classic\n"
 "                   | explicit (build the complex); auto = planar in 2D, else morse where it applies\n"
@@ -94,6 +94,7 @@ static const char* USAGE =
 "  --cycles         a representative cycle for every bar (points, distances, flag, simplices, cells, sset): over Q,\n"
 "                   coprime integer coefficients, also valid mod every prime not among the certificate's\n"
 "                   candidates; over F_p, residues. In the json output, in prefix_cycles.json, or as text\n"
+"  --cocycles       the same with a representative cocycle for every bar (integer cocycles over Q)\n"
 "  --cycle-min-length l  only for bars of length at least l (default 0)\n"
 "  --classify-by m  explicit complexes: auto (sweeps when a sample of reruns predicts they are cheaper)\n                   | sweep (always batched Howell sweeps over Z/m) | rerun (one\n"
 "                   rerun per candidate prime); big candidates (>= 2^63) are always rerun\n"
@@ -111,7 +112,8 @@ static const char* USAGE =
 "  --version        print the version and exit\n"
 "\n"
 "outputs with a prefix: prefix_k.txt (birth death, -1 = infinite), prefix_betti.txt, and in Q mode\n"
-"prefix_cert.json; with --fp, prefix_F<p>_k.txt; with --cycles, prefix_cycles.json.\n";
+"prefix_cert.json; with --fp, prefix_F<p>_k.txt; with --cycles, prefix_cycles.json;\n"
+"with --cocycles, prefix_cocycles.json.\n";
 
 struct Opts {
     std::string format, input, prefix, coeff, engine = "auto", print, direction = "auto", collapse = "auto", filtration = "rips", scale = "radius";
@@ -123,7 +125,7 @@ struct Opts {
     bool classify = true, zero = false, stats = false;
     bool integral = false, image = false, reduce = true, directed = false, torsion = false;
     std::string classify_by = "auto";
-    bool cycles = false; double cycle_min = 0;
+    bool cycles = false, cocycles = false; double cycle_min = 0;
     double img_s = 0, img_t = 0; int lmax = 4; int ring = 0; bool pc_homology = true; bool all_products = false; bool keep_pcgs = false;
     std::vector<std::pair<int, int>> pairs;
 };
@@ -273,7 +275,8 @@ static std::string text_torsion(const torsion::TorsionResult& T) {
 
 // how to compute the cycles of a solved barcode, and the names of the vertices when they are not 0, 1, ...
 struct CycleSpec {
-    std::function<cycles::CycleSet(const Certificate*, uint64_t, const Barcode&)> compute;
+    std::function<cycles::CycleSet(const Certificate*, uint64_t, const Barcode&, const cycles::Request&)> compute;
+    std::function<Barcode(uint64_t)> pair;            // over F_p the barcode run can record the pairing itself
     const std::vector<std::string>* labels = nullptr;
 };
 static std::string json_string(const std::string& x) {
@@ -294,22 +297,22 @@ static std::string json_cycles(const cycles::CycleSet& S, const std::vector<std:
                 if (S.simplicial) s += "]";
             }
             s += "], \"coefficients\": [";
-            for (size_t j = 0; j < z.terms(); ++j) s += (j ? "," : "") + z.coef[j].str();
+            for (size_t j = 0; j < z.terms(); ++j) s += (j ? "," : "") + z.str(j);
             s += "]}";
         }
         s += "]";
     }
     return s + "]";
 }
-static std::string text_cycles(const cycles::CycleSet& S, const std::vector<std::string>* labels) {
+static std::string text_cycles(const char* name, const cycles::CycleSet& S, const std::vector<std::string>* labels) {
     std::string s;
     for (size_t k = 0; k < S.deg.size(); ++k) {
-        s += "cycles in degree " + std::to_string(k) + ":\n";
+        s += std::string(name) + " in degree " + std::to_string(k) + ":\n";
         for (auto& z : S.deg[k]) {
             const int w = S.stride[k];
             s += " [" + fmt_num(z.birth) + "," + (std::isinf(z.death) ? std::string(" ") : fmt_num(z.death)) + "):";
             for (size_t j = 0; j < z.terms(); ++j) {
-                s += " " + std::string(z.coef[j].neg ? "" : "+") + z.coef[j].str() + "*[";
+                s += " " + std::string(z.negative(j) ? "" : "+") + z.str(j) + "*[";
                 for (int q = 0; q < w; ++q) { int32_t v = z.cells[j * w + q]; s += (q ? " " : "") + (labels ? labels->at(v) : std::to_string(v)); }
                 s += "]";
             }
@@ -319,14 +322,21 @@ static std::string text_cycles(const cycles::CycleSet& S, const std::vector<std:
     return s;
 }
 
+typedef std::vector<std::pair<const char*, cycles::CycleSet>> CycleOutput;      // "cycles" and "cocycles", as asked for
 static void output_barcode(const Opts& o, const Barcode& main_bars, const Certificate& cert, bool qmode, const std::string& ijson,
-                           const cycles::CycleSet* cyc = nullptr, const std::vector<std::string>* labels = nullptr) {
+                           const CycleOutput& cyc = CycleOutput(), const std::vector<std::string>* labels = nullptr) {
     std::string pr = o.print.empty() ? (o.prefix.empty() ? "ripser" : "none") : o.print;
     if (pr == "ripser") print_ripser(stdout, main_bars);
     else if (pr == "perseus") { for (size_t k = 0; k < main_bars.size(); ++k) for (auto& b : main_bars[k]) printf("%zu %s %s\n", k, fmt_num(b.birth).c_str(), std::isinf(b.death) ? "-1" : fmt_num(b.death).c_str()); }
-    else if (pr == "json") fputs(json_cert(main_bars, cert, qmode, ijson + (cyc ? ",\n  \"cycles\": " + json_cycles(*cyc, labels) : std::string())).c_str(), stdout);
-    if (cyc && (pr == "ripser" || pr == "perseus")) fputs(text_cycles(*cyc, labels).c_str(), stdout);
-    if (cyc && !o.prefix.empty()) { FILE* f = fopen((o.prefix + "_cycles.json").c_str(), "w"); if (!f) throw std::runtime_error("cannot write " + o.prefix + "_cycles.json"); fputs(("{\"cycles\": " + json_cycles(*cyc, labels) + "}\n").c_str(), f); fclose(f); }
+    else if (pr == "json") {
+        std::string extra; for (auto& c : cyc) extra += ",\n  \"" + std::string(c.first) + "\": " + json_cycles(c.second, labels);
+        fputs(json_cert(main_bars, cert, qmode, ijson + extra).c_str(), stdout);
+    }
+    for (auto& c : cyc) {
+        const std::string name = c.first;
+        if (pr == "ripser" || pr == "perseus") fputs(text_cycles(c.first, c.second, labels).c_str(), stdout);
+        if (!o.prefix.empty()) { FILE* f = fopen((o.prefix + "_" + name + ".json").c_str(), "w"); if (!f) throw std::runtime_error("cannot write " + o.prefix + "_" + name + ".json"); fputs(("{\"" + name + "\": " + json_cycles(c.second, labels) + "}\n").c_str(), f); fclose(f); }
+    }
     if (!o.prefix.empty()) {
         write_files(o.prefix, main_bars);
         if (qmode) { FILE* f = fopen((o.prefix + "_cert.json").c_str(), "w"); fputs(json_cert(main_bars, cert, 1, ijson).c_str(), f); fclose(f); }
@@ -335,7 +345,7 @@ static void output_barcode(const Opts& o, const Barcode& main_bars, const Certif
 
 template <class B>
 static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = IntegralSpec(), const CycleSpec& cspec = CycleSpec()) {
-    if (o.cycles && !cspec.compute) throw std::runtime_error("--cycles: only for points, distances, flag, simplices, cells and sset inputs");
+    if ((o.cycles || o.cocycles) && !cspec.compute) throw std::runtime_error("--cycles, --cocycles: only for points, distances, flag, simplices, cells and sset inputs");
     auto T0 = std::chrono::steady_clock::now();
     std::string coeff = o.coeff.empty() ? "Q" : o.coeff;
     Barcode main_bars; Certificate cert; bool qmode = (coeff == "Q" || coeff == "q" || coeff == "0");
@@ -355,7 +365,7 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
     } else {
         uint64_t p = std::stoull(coeff);
         if (!is_prime64(p)) { fprintf(stderr, "--coeff: %llu is not a prime\n", (unsigned long long)p); return 2; }
-        main_bars = run_field(be, p, 0, be.maxdim(), nullptr).bars;
+        main_bars = cspec.pair ? cspec.pair(p) : run_field(be, p, 0, be.maxdim(), nullptr).bars;
     }
     auto T1 = std::chrono::steady_clock::now();
     // integral outputs: homology of the whole complex, the image of H(K_s) -> H(K_t), F_p barcodes of bad primes
@@ -403,12 +413,14 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
             itext += text_torsion(T);
         }
     }
-    cycles::CycleSet cyc;
-    if (o.cycles) {
-        cyc = cspec.compute(qmode ? &cert : nullptr, qmode ? 0 : std::stoull(coeff), main_bars);
-        if (o.stats) fprintf(stderr, "  [pairing run over F_%llu %.3f s, cycles %.3f s (%s)]\n", (unsigned long long)cyc.pairing_prime, cyc.seconds_pairing, cyc.seconds_cycles, cyc.arithmetic.c_str());
+    CycleOutput cyc;
+    for (int co = 0; co < 2; ++co) if (co ? o.cocycles : o.cycles) {
+        cycles::Request rq; rq.co = co; rq.min_length = o.cycle_min;
+        cyc.push_back({co ? "cocycles" : "cycles", cspec.compute(qmode ? &cert : nullptr, qmode ? 0 : std::stoull(coeff), main_bars, rq)});
+        auto& c = cyc.back().second;
+        if (o.stats) fprintf(stderr, "  [pairing over F_%llu %.3f s, %s %.3f s (%s)]\n", (unsigned long long)c.pairing_prime, c.seconds_pairing, cyc.back().first, c.seconds_cycles, c.arithmetic.c_str());
     }
-    output_barcode(o, main_bars, cert, qmode, ijson, o.cycles ? &cyc : nullptr, cspec.labels);
+    output_barcode(o, main_bars, cert, qmode, ijson, cyc, cspec.labels);
     if (qmode) {
         if (cert.mode == "fast")
             fprintf(stderr, "WARNING: --mode fast: the Q barcode and the bad primes below are probabilistic, NOT proved.\n"
@@ -471,6 +483,7 @@ int main(int argc, char** argv) {
         else if (a == "--integral") o.integral = true;
         else if (a == "--torsion") o.torsion = true;
         else if (a == "--cycles") o.cycles = true;
+        else if (a == "--cocycles") o.cocycles = true;
         else if (a == "--cycle-min-length") { o.cycle_min = std::stod(val()); if (!(o.cycle_min >= 0)) { fprintf(stderr, "--cycle-min-length: a number >= 0\n"); return 1; } }
         else if (a == "--classify-by") { o.classify_by = val(); if (o.classify_by != "auto" && o.classify_by != "sweep" && o.classify_by != "rerun") { fprintf(stderr, "--classify-by: auto, sweep or rerun\n"); return 1; } }
         else if (a == "--image") { std::string v = val(); for (char& ch : v) if (ch == ',') ch = ' '; auto t = split_ws(v); if (t.size() != 2) { fprintf(stderr, "--image s,t\n"); return 1; } o.image = true; o.img_s = std::stod(t[0]); o.img_t = std::stod(t[1]); }
@@ -498,16 +511,18 @@ int main(int argc, char** argv) {
     try {
         Input in; std::string f = o.format;
         std::vector<std::string> labels;                    // simplices: the names of the vertices, for --cycles
-        if (o.cycles) {
+        const bool any_cycles = o.cycles || o.cocycles;
+        if (any_cycles) {
             const bool rips = o.filtration == "rips" && (f == "points" || f == "distance" || f == "lower-distance" || f == "bin32" || f == "bin64" || f == "flag");
-            if (!rips && f != "simplices" && f != "cells" && f != "sset") { fprintf(stderr, "--cycles: only for Vietoris-Rips (points, distances), flag, simplices, cells and sset inputs\n"); return 1; }
-            if (qmode_of(o) && o.mode == "fast") { fprintf(stderr, "--cycles over Q needs --mode proved (the default)\n"); return 1; }
+            if (!rips && f != "simplices" && f != "cells" && f != "sset") { fprintf(stderr, "--cycles, --cocycles: only for Vietoris-Rips (points, distances), flag, simplices, cells and sset inputs\n"); return 1; }
+            if (qmode_of(o) && o.mode == "fast") { fprintf(stderr, "--cycles and --cocycles over Q need --mode proved (the default)\n"); return 1; }
         }
         auto explicit_cycles = [&o](const Prepared& P, int md, bool by_vertices) {
             CycleSpec c;
-            if (o.cycles) c.compute = [&o, &P, md, by_vertices](const Certificate* cert, uint64_t p, const Barcode& bars) {
-                cycles::ExplicitModel X(P, md); if (by_vertices) X.name_by_vertices();
-                return cycles::compute(X, cert, p, bars, o.cycle_min); };
+            if (!o.cycles && !o.cocycles) return c;
+            auto X = std::make_shared<cycles::ExplicitModel>(P, md); if (by_vertices) X->name_by_vertices();
+            c.compute = [X](const Certificate* cert, uint64_t p, const Barcode& bars, const cycles::Request& rq) { return cycles::compute(*X, cert, p, bars, rq); };
+            if (!o.zero) c.pair = [X](uint64_t p) { return X->pair(p); };
             return c;
         };
         bool binary_file = (f == "bin32" || f == "bin64" || f == "npy");
@@ -875,15 +890,12 @@ int main(int argc, char** argv) {
             if (o.threshold >= 0) R.threshold = o.threshold;
             int md = o.maxdim >= 0 ? o.maxdim : 1;
             if (!std::isfinite(R.threshold)) R.threshold = enclosing_radius_any(R);
-            // sparse route: build the radius graph and the flag complex explicitly. Taken for vertex births,
-            // for --engine explicit|sparse, and automatically when the flag complex is small next to the
-            // implicit engine's n x n tables (see prefer_sparse).
+            // the implicit engine, on neighbour lists when prefer_lists says so, else on n x n tables. The flag complex is
+            // built only for --engine explicit|sparse, or when the colex indices of the implicit engine would overflow.
             bool sparse_src = !R.dense();
             std::vector<WEdge> E;
-            bool want_sparse = o.engine == "explicit" || o.engine == "sparse" || !R.vertex_birth.empty();
-            if (!want_sparse && o.engine == "auto") want_sparse = prefer_sparse(R, E, md + 1);
-            if (want_sparse) {
-                if (E.empty()) E = radius_edges(R, R.threshold);
+            auto explicit_flag = [&]() {
+                E = radius_edges(R, R.threshold);
                 lap("radius graph");
                 FilteredComplex C = flag_complex(R.n, E, R.vertex_birth, md + 1);
                 std::vector<WEdge>().swap(E); RipsInput().pts.swap(R.pts);
@@ -893,23 +905,33 @@ int main(int argc, char** argv) {
                 ExplicitBackend be(P, md, choose_direction(P, o.direction, md)); be.keep_zero_length = o.zero;
                 lap("prepare");
                 return solve(be, o, IntegralSpec(), explicit_cycles(P, md, true));
-            }
-            if (!o.cycles && use_rips_components(E, o.coeff, o.mode, md, o.fp, o.zero, o.torsion)) {
+            };
+            if (o.engine == "explicit" || o.engine == "sparse") return explicit_flag();
+            const bool fits = RipsBackend::fits(R.n, md);
+            const bool lists = o.engine == "lists" || (o.engine == "auto" && prefer_lists(R, E, fits));
+            if (lists) { if (E.empty()) E = radius_edges(R, R.threshold); as_graph(R, E); if (o.stats) fprintf(stderr, "  [neighbour lists: %zu edges]\n", R.edges.size()); }
+            if (!lists && R.vertex_birth.empty() && !any_cycles && use_rips_components(E, o.coeff, o.mode, md, o.fp, o.zero, o.torsion)) {
                 if (auto parts = split_rips(R, E, md, o.threads, o.collapse, o.stats)) {
                     auto options = o;
                     options.threads = parts->candidate_threads;
                     return solve(*parts, options);
                 }
             }
+            if (!fits && o.engine == "auto") return explicit_flag();
             std::vector<WEdge>().swap(E);
-            if (sparse_src) R.densify();
+            if (sparse_src && !lists) R.densify();
             // edge collapse pays for itself in degrees >= 2; for H0/H1 the active H1 engine is cheaper
-            collapse_implicit_input(R, md, o.collapse, o.stats);
+            // (a cocycle on the collapsed complex is not one on the complex itself: no collapse for cocycles)
+            if (!lists) collapse_implicit_input(R, md, o.cocycles ? "off" : o.collapse, o.stats);
             RipsBackend be(R, md); be.keep_zero_length = o.zero;
             std::vector<double>().swap(R.lower);          // the backend keeps its own edge data
             lap("rips setup");
             CycleSpec cs;
-            if (o.cycles) cs.compute = [&](const Certificate* cert, uint64_t p, const Barcode& bars) { cycles::RipsModel X(be); return cycles::compute(X, cert, p, bars, o.cycle_min); };
+            if (any_cycles) {
+                auto X = std::make_shared<cycles::RipsModel>(be); if (o.cocycles && !qmode_of(o)) { X->hint.co = true; X->hint.min_length = o.cycle_min; }
+                cs.compute = [X](const Certificate* cert, uint64_t p, const Barcode& bars, const cycles::Request& rq) { return cycles::compute(*X, cert, p, bars, rq); };
+                cs.pair = [X](uint64_t p) { return X->pair(p); };
+            }
             return solve(be, o, IntegralSpec(), cs);
         }
         if (in.is_grid) {
@@ -935,7 +957,7 @@ int main(int argc, char** argv) {
         // reduction also runs for any explicit complex when integral, image or torsion output is asked for.
         // Not with --cycles: they live on the complex as given and need the pivots and the pairing of its own
         // boundary matrix, and cancelling unit pairs changes the pivot values (though not the barcode).
-        if (o.reduce && !o.cycles && (chain_input || o.integral || o.image || o.torsion)) {
+        if (o.reduce && !any_cycles && (chain_input || o.integral || o.image || o.torsion)) {
             // algebraic Morse reduction (unit pairs with equal births): a filtered chain homotopy equivalence over Z
             ReducedComplex R = algebraic_morse(in.complex);
             if (o.stats) fprintf(stderr, "  [algebraic Morse reduction: %zu -> %zu cells (%zu pairs)]\n", in.complex.size(), R.C.size(), R.pairs);

@@ -14,9 +14,15 @@ r["certificate"]["proof"]        # True: the barcode and the list of bad primes 
 perseus.bad_primes(r)            # the primes for which F_p gives a different barcode
 ```
 
+Switching from ripser.py takes one line, and is faster (3 to 165 times on our 52 benchmark inputs, same diagrams):
+
+```python
+from perseus.compat import ripser, Rips     # instead of: from ripser import ripser, Rips
+```
+
 | function | input |
 |---|---|
-| `rips`, `flag` | point clouds, distance matrices, weighted graphs |
+| `rips`, `flag` | point clouds, distance matrices, weighted graphs; `cycles=True`, `cocycles=True` |
 | `cubical` | images and volumes as numpy arrays (2D: planar engine; 3D, 4D: discrete gradient) |
 | `simplices`, `cells`, `simplicial_set` | filtered simplicial complexes, chain complexes over Z, simplicial sets; `integral=True`, `image=(s, t)`, `torsion=True` |
 | `nerve`, `bar_construction` | nerves of finite categories, classifying spaces of finite monoids and groups |

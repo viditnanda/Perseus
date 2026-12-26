@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### A drop-in for ripser.py (new)
+
+* `from perseus.compat import ripser, Rips` instead of `from ripser import ripser, Rips`: same arguments, same dictionary, same diagrams
+  bit for bit on a given distance matrix. Also `lower_star_img`, `correlation_to_distance`, sparse matrices, vertex births,
+  `n_perm`, metrics. Faster than ripser.py 0.7.1 on all 52 inputs of `bench/ripser_py.py`. It needs only numpy.
+* Beyond ripser.py: any prime below 2^62, and `coeff="Q"`, which gives integer cocycles.
+
+### Representative cocycles (new)
+
+* **`--cocycles`** and `cocycles=True` wherever `--cycles` works: a cocycle for every bar, over Q (primitive integer cocycles, also
+  valid mod every prime outside the candidates) or F_p. Proofs: `docs/CERTIFICATE.md` §9. `cycles=` and `cocycles=` also take a list of degrees.
+* Over F_p, cycles no longer repeat the barcode run.
+
+### Faster Vietoris–Rips in degree 2 and up
+
+* Coboundaries are generated window by window, and apparent pairs are recognised during the enumeration (`docs/TECHNIQUES.md` §4.12). Same output;
+  140 random points through H2 take 4.0 s and 37 MB instead of 35.6 s and 877 MB.
+* Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
+  (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
+
 ### Python wheels for Windows, Python 3.14 and Linux on ARM (new)
 
 * `pip install perseus-tda` needs no compiler on 64-bit Windows (MinGW-w64 build, runtime linked statically), on Python 3.14,

@@ -47,7 +47,8 @@ struct SolveOpts {
     double target = 64;
     std::string classify_by = "auto";
     bool torsion = false;
-    bool cycles = false; double cycle_min = 0;
+    bool cycles = false, cocycles = false; cycles::Request cyc, coc;      // which of the two, and in which degrees
+    bool any_cycles() const { return cycles || cocycles; }
 };
 static SolveOpts make_opts(py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target) {
     SolveOpts o; o.coeff = py::str(coeff).cast<std::string>(); o.classify = classify; o.threads = threads; o.fp = std::move(fp);
@@ -61,16 +62,24 @@ static SolveOpts make_opts(py::object coeff, bool classify, int threads, std::ve
 
 // what the cycle stage needs from a solved barcode
 struct Solved { Certificate cert; Barcode bars; bool rational = true; uint64_t p = 0; };
-static void set_cycles(SolveOpts& o, bool cycles, double min_length) {
-    if (!(min_length >= 0)) throw std::invalid_argument("cycle_min_length must be >= 0");
-    if (cycles && (o.coeff == "Q" || o.coeff == "q" || o.coeff == "0") && o.mode == "fast") throw std::invalid_argument("cycles=True over Q needs mode='proved' (the default)");
-    o.cycles = cycles; o.cycle_min = min_length;
+// cycles=, cocycles=: False, True (every degree) or a list of degrees
+static bool degrees_from_py(py::handle h, std::vector<int>& out) {
+    if (h.is_none()) return false;
+    if (!py::isinstance<py::sequence>(h) || py::isinstance<py::str>(h)) return py::bool_(py::reinterpret_borrow<py::object>(h));
+    out = h.cast<std::vector<int>>(); return !out.empty();
 }
-// res["cycles"][k]: one dict per bar of degree k, in the order of the barcode
+static void set_cycles(SolveOpts& o, py::handle cycles, py::handle cocycles, double min_length) {
+    if (!(min_length >= 0)) throw std::invalid_argument("cycle_min_length must be >= 0");
+    o.cycles = degrees_from_py(cycles, o.cyc.degrees); o.cocycles = degrees_from_py(cocycles, o.coc.degrees); o.coc.co = true;
+    o.cyc.min_length = o.coc.min_length = min_length;
+    if (o.any_cycles() && (o.coeff == "Q" || o.coeff == "q" || o.coeff == "0") && o.mode == "fast") throw std::invalid_argument("cycles and cocycles over Q need mode='proved' (the default)");
+}
+// res["cycles"][k] and res["cocycles"][k]: one dict per bar of degree k, in the order of the barcode
 template <class Model>
-static void add_cycles(py::dict& res, Model& X, const Solved& r, const SolveOpts& o) {
+static void add_chains(py::dict& res, Model& X, const Solved& r, const cycles::Request& q) {
+    const std::string name = q.co ? "cocycles" : "cycles";
     cycles::CycleSet S;
-    { py::gil_scoped_release nogil; S = cycles::compute(X, r.rational ? &r.cert : nullptr, r.p, r.bars, o.cycle_min); }
+    { py::gil_scoped_release nogil; S = cycles::compute(X, r.rational ? &r.cert : nullptr, r.p, r.bars, q); }
     py::list out;
     for (size_t k = 0; k < S.deg.size(); ++k) {
         py::list L;
@@ -78,25 +87,26 @@ static void add_cycles(py::dict& res, Model& X, const Solved& r, const SolveOpts
             const py::ssize_t n = (py::ssize_t)z.terms(), w = S.stride[k];
             py::array_t<int32_t> cells = S.simplicial ? py::array_t<int32_t>({n, w}) : py::array_t<int32_t>(n);
             std::copy(z.cells.begin(), z.cells.end(), cells.mutable_data());
-            bool small = true; for (auto& c : z.coef) small = small && c.bits() <= 62;
             py::object coef;
-            if (small) {
-                py::array_t<int64_t> a(n); int64_t* q = a.mutable_data();
-                for (py::ssize_t i = 0; i < n; ++i) { int64_t x = (int64_t)z.coef[i].to_u64(); q[i] = z.coef[i].neg ? -x : x; }
-                coef = a;
-            } else { py::list a; for (auto& c : z.coef) a.append(bigint_to_py(c)); coef = a; }
+            if (z.big.empty()) { py::array_t<int64_t> a(n); std::copy(z.coef.begin(), z.coef.end(), a.mutable_data()); coef = a; }
+            else { py::list a; for (auto& c : z.big) a.append(bigint_to_py(c)); coef = a; }
             py::dict d; d["birth"] = z.birth; d["death"] = z.death; d["cells"] = cells; d["coefficients"] = coef;
             L.append(d);
         }
         out.append(L);
     }
-    res["cycles"] = out;
-    py::dict info; info["pairing_prime"] = S.pairing_prime; info["arithmetic"] = S.arithmetic; py::dict secs; secs["pairing"] = S.seconds_pairing; secs["cycles"] = S.seconds_cycles; info["seconds"] = secs;
-    res["cycles_info"] = info;
+    res[name.c_str()] = out;
+    py::dict info; info["pairing_prime"] = S.pairing_prime; info["arithmetic"] = S.arithmetic; py::dict secs; secs["pairing"] = S.seconds_pairing; secs[name.c_str()] = S.seconds_cycles; info["seconds"] = secs;
+    res[(name + "_info").c_str()] = info;
+}
+template <class Model>
+static void add_cycles(py::dict& res, Model& X, const Solved& r, const SolveOpts& o) {
+    if (o.cycles) add_chains(res, X, r, o.cyc);
+    if (o.cocycles) add_chains(res, X, r, o.coc);
 }
 
 template <class B>
-static py::dict solve(const B& be, const SolveOpts& o, Solved* keep = nullptr) {
+static py::dict solve(const B& be, const SolveOpts& o, Solved* keep = nullptr, const std::function<Barcode(uint64_t)>& pair = nullptr) {
     py::dict res;
     int threads = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
     bool qmode = (o.coeff == "Q" || o.coeff == "q" || o.coeff == "0");
@@ -186,7 +196,8 @@ static py::dict solve(const B& be, const SolveOpts& o, Solved* keep = nullptr) {
     } else {
         uint64_t p = std::stoull(o.coeff);
         if (!is_prime64(p)) throw std::invalid_argument("coeff must be 'Q' or a prime");
-        Barcode b; { py::gil_scoped_release nogil; b = run_field(be, p, 0, be.maxdim(), nullptr).bars; }
+        // a run for cycles or cocycles records the pairing as it goes
+        Barcode b; { py::gil_scoped_release nogil; b = pair ? pair(p) : run_field(be, p, 0, be.maxdim(), nullptr).bars; }
         res["coefficients"] = py::int_(p);
         res["barcode"] = bars_to_py(b);
         if (keep) { keep->bars = b; keep->rational = false; keep->p = p; }
@@ -223,14 +234,14 @@ static py::dict solve_chain(FilteredComplex C, int maxdim, bool zero_length, con
     int md_ = maxdim < 0 ? std::max(0, C.max_dim()) : maxdim;
     // Cycles live on the complex as given, and need the pivots and the pairing of ITS boundary matrix: cancelling
     // unit pairs changes the pivot values (not the barcode), so the certificate is then computed without it.
-    if (o.cycles) {
+    if (o.any_cycles()) {
         Prepared P0(C);
         ExplicitBackend be(P0, md_, direction == "cohomology" ? 0 : direction == "homology" ? 1 : direction == "forward" ? 2 : auto_direction(P0, std::min(md_, std::max(P0.D, 0))));
         be.keep_zero_length = zero_length;
-        Solved sol; py::dict res = solve(be, o, &sol);
-        cycles::ExplicitModel X(P0, md_); add_cycles(res, X, sol, o);
+        cycles::ExplicitModel X(P0, md_); std::function<Barcode(uint64_t)> pair; if (!zero_length) pair = [&](uint64_t p) { return X.pair(p); };
+        Solved sol; py::dict res = solve(be, o, &sol, pair); add_cycles(res, X, sol, o);
         if (integral || !image.is_none()) {
-            SolveOpts o2 = o; o2.cycles = o2.torsion = false;
+            SolveOpts o2 = o; o2.cycles = o2.cocycles = o2.torsion = false;
             res["integral"] = solve_chain(std::move(C), maxdim, zero_length, direction, reduce, integral, image, o2)["integral"];
         }
         return res;
@@ -410,25 +421,26 @@ static py::list lhom_to_py(const laurent::LHomology& H) {
     return out;
 }
 
-// the same route choice as the command line: the sparse flag complex for vertex births, for
-// engine="sparse", or automatically when prefer_sparse says the flag complex is small; otherwise the implicit
-// Rips engine, edge-collapsed for maxdim >= 2
+// the same route choice as the command line: the implicit Rips engine, on neighbour lists when prefer_lists says so, else on
+// tables, edge-collapsed for maxdim >= 2; the explicit flag complex for engine="sparse", or when colex indices would overflow
 static py::dict solve_rips(RipsInput& R, int maxdim, const std::string& engine, const std::string& collapse, const SolveOpts& o) {
-    if (engine != "auto" && engine != "implicit" && engine != "sparse") throw std::invalid_argument("engine must be 'auto', 'implicit' or 'sparse'");
+    if (engine != "auto" && engine != "implicit" && engine != "lists" && engine != "sparse") throw std::invalid_argument("engine must be 'auto', 'implicit', 'lists' or 'sparse'");
     if (!std::isfinite(R.threshold)) R.threshold = enclosing_radius_any(R);
     std::vector<WEdge> E;
-    bool sparse = engine == "sparse" || !R.vertex_birth.empty();
-    if (!sparse && engine == "auto") sparse = prefer_sparse(R, E, maxdim + 1);
-    if (sparse) {
-        if (E.empty()) E = radius_edges(R, R.threshold);
+    auto explicit_flag = [&]() {
+        E = radius_edges(R, R.threshold);
         FilteredComplex C = flag_complex(R.n, E, R.vertex_birth, maxdim + 1);
         Prepared P(C); C = FilteredComplex();
         ExplicitBackend be(P, maxdim, auto_direction(P, maxdim));
-        Solved sol; py::dict res = solve(be, o, o.cycles ? &sol : nullptr);
-        if (o.cycles) { cycles::ExplicitModel X(P, maxdim); X.name_by_vertices(); add_cycles(res, X, sol, o); }
+        if (!o.any_cycles()) return solve(be, o);
+        cycles::ExplicitModel X(P, maxdim); X.name_by_vertices();
+        Solved sol; py::dict res = solve(be, o, &sol, [&](uint64_t p) { return X.pair(p); }); add_cycles(res, X, sol, o);
         return res;
-    }
-    if (!o.cycles && use_rips_components(E, o.coeff, o.mode, maxdim, o.fp, false, o.torsion)) {
+    };
+    if (engine == "sparse") return explicit_flag();
+    const bool fits = RipsBackend::fits(R.n, maxdim), lists = engine == "lists" || (engine == "auto" && prefer_lists(R, E, fits));
+    if (lists) { if (E.empty()) E = radius_edges(R, R.threshold); as_graph(R, E); }
+    if (!lists && R.vertex_birth.empty() && !o.any_cycles() && use_rips_components(E, o.coeff, o.mode, maxdim, o.fp, false, o.torsion)) {
         std::optional<RipsComponents> parts;
         {
             py::gil_scoped_release nogil;
@@ -440,11 +452,14 @@ static py::dict solve_rips(RipsInput& R, int maxdim, const std::string& engine, 
             return solve(*parts, options);
         }
     }
-    R.densify();
-    collapse_implicit_input(R, maxdim, collapse == "full" ? "off" : collapse);
+    if (!fits && engine == "auto") return explicit_flag();
+    if (!lists) R.densify();
+    // a cycle on the collapsed complex is one on the complex itself; a cocycle is not, so then there is no collapse
+    if (!lists) collapse_implicit_input(R, maxdim, collapse == "full" || o.cocycles ? "off" : collapse);
     RipsBackend be(R, maxdim);
-    Solved sol; py::dict res = solve(be, o, o.cycles ? &sol : nullptr);
-    if (o.cycles) { cycles::RipsModel X(be); add_cycles(res, X, sol, o); }
+    if (!o.any_cycles()) return solve(be, o);
+    cycles::RipsModel X(be); if (o.cocycles && o.coeff != "Q" && o.coeff != "q" && o.coeff != "0") X.hint = o.coc;
+    Solved sol; py::dict res = solve(be, o, &sol, [&](uint64_t p) { return X.pair(p); }); add_cycles(res, X, sol, o);
     return res;
 }
 
@@ -473,10 +488,12 @@ static RipsInput rips_from_numpy(py::object points, py::object distances) {
     return R;
 }
 
-#define CYCLE_ARGS py::arg("cycles") = false, py::arg("cycle_min_length") = 0.0
+#define CYCLE_ARGS py::arg("cycles") = false, py::arg("cocycles") = false, py::arg("cycle_min_length") = 0.0
 #define CYCLE_DOC "\ncycles=True adds r['cycles'][k]: a representative cycle for every bar of degree k, in the order of the barcode (only\n" \
     "bars of length >= cycle_min_length), as {'birth', 'death', 'cells', 'coefficients'}. Over Q the coefficients are coprime\n" \
-    "integers, and for every prime p not in the certificate's 'candidates' the cycles mod p represent the F_p bars."
+    "integers, and for every prime p not in the certificate's 'candidates' the cycles mod p represent the F_p bars.\n" \
+    "cocycles=True adds r['cocycles'][k] in the same format: a cochain that is a cocycle before the death of its bar and vanishes\n" \
+    "before the birth. Both also take a list of degrees, such as cocycles=[1]."
 #define TORSION_ARGS py::arg("torsion") = false, py::arg("classify_by") = "auto"
 #define COMMON_ARGS py::arg("coeff") = "Q", py::arg("classify") = true, py::arg("threads") = 0, \
     py::arg("fp") = std::vector<uint64_t>(), py::arg("mode") = "proved", py::arg("seed") = py::none(), py::arg("target") = 64.0
@@ -485,8 +502,8 @@ PYBIND11_MODULE(_perseus, m) {
     m.doc() = "Perseus 6: persistent homology over Q with certified bad primes, or over any F_p.";
 
     m.def("rips", [](py::object points, py::object distances, int maxdim, py::object threshold, std::string engine, std::string collapse,
-                     bool explicit_engine, py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target, bool cycles, double cycle_min_length) {
-        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); set_cycles(o, cycles, cycle_min_length);
+                     bool explicit_engine, py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target, py::object cycles, py::object cocycles, double cycle_min_length) {
+        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); set_cycles(o, cycles, cocycles, cycle_min_length);
         RipsInput R = rips_from_numpy(points, distances);
         R.threshold = threshold.is_none() ? std::numeric_limits<double>::infinity() : threshold.cast<double>();
         return solve_rips(R, maxdim, explicit_engine ? "sparse" : engine, collapse, o);
@@ -495,8 +512,8 @@ PYBIND11_MODULE(_perseus, m) {
        "Vietoris-Rips persistence of a point cloud (n, d) or a distance matrix (square or condensed)." CYCLE_DOC "\n'cells' is an (m, k + 1) array of vertices; the boundary of a simplex is the alternating sum over its sorted vertices.");
 
     m.def("flag", [](std::vector<std::tuple<int, int, double>> edges, std::vector<double> vertex_births, int maxdim, std::string engine,
-                     std::string collapse, py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target, bool cycles, double cycle_min_length) {
-        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); set_cycles(o, cycles, cycle_min_length);
+                     std::string collapse, py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target, py::object cycles, py::object cocycles, double cycle_min_length) {
+        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); set_cycles(o, cycles, cocycles, cycle_min_length);
         int n = (int)vertex_births.size();
         for (auto& e : edges) n = std::max(n, std::max(std::get<0>(e), std::get<1>(e)) + 1);
         std::vector<double> vb(n, 0.0); for (size_t i = 0; i < vertex_births.size(); ++i) vb[i] = vertex_births[i];
@@ -513,6 +530,62 @@ PYBIND11_MODULE(_perseus, m) {
     }, py::arg("edges"), py::arg("vertex_births") = std::vector<double>(), py::arg("maxdim") = 1, py::arg("engine") = "auto",
        py::arg("collapse") = "auto", COMMON_ARGS, CYCLE_ARGS,
        "Clique (flag) filtration of a weighted graph: edges as (u, v, birth); optional vertex births." CYCLE_DOC);
+
+    // for perseus/compat.py only. The upper triangle of a square float matrix; adds num_edges, counted before any collapse
+    m.def("_rips_f32", [](py::array_t<float, py::array::forcecast> D, int maxdim, double threshold, py::object coeff, py::object cocycles, std::string collapse) {
+        SolveOpts o = make_opts(coeff, false, 0, {}, "proved", py::none(), 64); set_cycles(o, py::bool_(false), cocycles, 0);
+        if (D.ndim() != 2 || D.shape(0) != D.shape(1)) throw std::invalid_argument("distance matrix must be square");
+        RipsInput R; R.n = (int)D.shape(0); const size_t n = R.n;
+        auto a = D.unchecked<2>(); bool nan = false; size_t edges = 0; const bool cut = std::isfinite(threshold);
+        for (size_t i = 0; i < n; ++i) for (size_t j = i + 1; j < n; ++j) { const float x = a(i, j); nan |= x != x; edges += x <= threshold; }
+        if (nan) throw std::invalid_argument("the distances contain NaN");
+        R.threshold = threshold;
+        if (cut && n > 1 && (n > 30000 || (double)edges * 200 <= (double)n * n)) {        // see prefer_lists
+            R.from_edges = true; R.edges.reserve(edges);
+            for (size_t i = 0; i < n; ++i) for (size_t j = i + 1; j < n; ++j) { const float x = a(i, j); if (x <= threshold) R.edges.emplace_back((int)j, (int)i, x); }
+        } else {
+            R.lower.resize(n ? n * (n - 1) / 2 : 0);
+            for (size_t j0 = 0; j0 < n; j0 += 64) for (size_t i = 0; i < n; ++i)                  // by blocks: D is read by rows, lower is written by columns
+                for (size_t j = std::max(j0, i + 1); j < std::min(j0 + 64, n); ++j) R.lower[j * (j - 1) / 2 + i] = a(i, j);
+            if (!cut) { R.threshold = enclosing_radius(R); edges = 0; for (double x : R.lower) edges += x <= R.threshold; }
+        }
+        py::dict res = solve_rips(R, maxdim, "auto", collapse, o); res["num_edges"] = edges; return res;
+    });
+    // edges i[e] < j[e] born at w[e], and the births of the vertices. In degree 0 a union-find, for graphs of any size
+    m.def("_flag_f32", [](py::array_t<int64_t, py::array::c_style | py::array::forcecast> i, py::array_t<int64_t, py::array::c_style | py::array::forcecast> j,
+                          py::array_t<double, py::array::c_style | py::array::forcecast> w, py::array_t<double, py::array::c_style | py::array::forcecast> births,
+                          int maxdim, py::object coeff, py::object cocycles) {
+        SolveOpts o = make_opts(coeff, false, 0, {}, "proved", py::none(), 64); set_cycles(o, py::bool_(false), cocycles, 0);
+        const size_t m = i.size(); const int n = (int)births.size(); const double* vb = births.data();
+        if ((size_t)j.size() != m || (size_t)w.size() != m) throw std::invalid_argument("i, j and w must have the same length");
+        for (size_t e = 0; e < m; ++e) {
+            const int64_t a = i.data()[e], b = j.data()[e];
+            if (a < 0 || b <= a || b >= n) throw std::invalid_argument("bad edge");
+            if (!(w.data()[e] >= std::max(vb[a], vb[b]))) throw std::invalid_argument("an edge is born before one of its endpoints");
+        }
+        if (maxdim == 0) {
+            Barcode bars(1);
+            {
+                py::gil_scoped_release nogil;
+                std::vector<uint32_t> ord(m); for (size_t e = 0; e < m; ++e) ord[e] = (uint32_t)e;
+                const double* ww = w.data(); std::sort(ord.begin(), ord.end(), [&](uint32_t x, uint32_t y) { return ww[x] < ww[y]; });
+                std::vector<int> par(n); for (int v = 0; v < n; ++v) par[v] = v;            // roots: the oldest vertex
+                auto find = [&](int x) { while (par[x] != x) x = par[x] = par[par[x]]; return x; };
+                for (uint32_t e : ord) {
+                    int a = find((int)i.data()[e]), b = find((int)j.data()[e]); if (a == b) continue;
+                    if (vb[b] < vb[a]) std::swap(a, b);
+                    par[b] = a; if (ww[e] > vb[b]) bars[0].push_back({vb[b], ww[e]});
+                }
+                for (int v = 0; v < n; ++v) if (par[v] == v) bars[0].push_back({vb[v], std::numeric_limits<double>::infinity()});
+            }
+            py::dict res; res["barcode"] = bars_to_py(bars); return res;
+        }
+        RipsInput R; R.n = n; R.from_edges = true; R.threshold = std::numeric_limits<double>::infinity(); R.edges.reserve(m);
+        for (size_t e = 0; e < m; ++e) R.edges.emplace_back((int)i.data()[e], (int)j.data()[e], w.data()[e]);
+        bool any = false; for (int v = 0; v < n; ++v) any |= vb[v] != 0;
+        if (any) R.vertex_birth.assign(vb, vb + n);
+        return solve_rips(R, maxdim, "auto", "auto", o);
+    });
 
     m.def("cech", [](py::array_t<double, py::array::c_style | py::array::forcecast> points, int maxdim, std::string scale, bool integral, py::object image,
                      py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target,
@@ -532,8 +605,8 @@ PYBIND11_MODULE(_perseus, m) {
 
     m.def("cells", [](std::vector<std::tuple<int, double, std::vector<std::pair<int32_t, int64_t>>>> cells, int maxdim, bool zero_length,
                       std::string direction, bool reduce, bool integral, py::object image, py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target,
-                      bool torsion, std::string classify_by, bool cycles, double cycle_min_length) {
-        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by; set_cycles(o, cycles, cycle_min_length);
+                      bool torsion, std::string classify_by, py::object cycles, py::object cocycles, double cycle_min_length) {
+        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by; set_cycles(o, cycles, cocycles, cycle_min_length);
         FilteredComplex C;
         for (auto& t : cells) {
             for (auto& fc : std::get<2>(t)) if (fc.first < 0 || (size_t)fc.first >= C.size()) throw std::invalid_argument("cells: a face must be an earlier cell");
@@ -551,8 +624,8 @@ PYBIND11_MODULE(_perseus, m) {
 
     m.def("simplicial_set", [](py::list simplices, int maxdim, bool zero_length, bool reduce, bool integral, py::object image,
                                py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target,
-                               bool torsion, std::string classify_by, bool cycles, double cycle_min_length) {
-        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by; set_cycles(o, cycles, cycle_min_length);
+                               bool torsion, std::string classify_by, py::object cycles, py::object cocycles, double cycle_min_length) {
+        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by; set_cycles(o, cycles, cocycles, cycle_min_length);
         SimplicialSet S = sset_from_py(simplices);
         return solve_chain(S.chains(), maxdim, zero_length, "auto", reduce, integral, image, o);
     }, py::arg("simplices"), py::arg("maxdim") = -1, py::arg("zero_length") = false, py::arg("reduce") = true,
@@ -801,17 +874,16 @@ PYBIND11_MODULE(_perseus, m) {
        "every class (b, j), or with all_products=True for every pair of basis classes, a <= b.");
 
     m.def("simplices", [](std::vector<std::pair<std::vector<int>, double>> simp, int maxdim, py::object coeff, bool classify, int threads,
-                          std::vector<uint64_t> fp, std::string mode, py::object seed, double target, bool torsion, std::string classify_by, bool cycles, double cycle_min_length) {
-        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by; set_cycles(o, cycles, cycle_min_length);
+                          std::vector<uint64_t> fp, std::string mode, py::object seed, double target, bool torsion, std::string classify_by, py::object cycles, py::object cocycles, double cycle_min_length) {
+        SolveOpts o = make_opts(coeff, classify, threads, fp, mode, seed, target); o.torsion = torsion; o.classify_by = classify_by; set_cycles(o, cycles, cocycles, cycle_min_length);
         SimplicialBuilder B; for (auto& s : simp) B.add(s.first, s.second);
         FilteredComplex C = B.build();
         Prepared P(C); int md_ = maxdim < 0 ? P.D : maxdim; ExplicitBackend be(P, md_, auto_direction(P, md_));
-        Solved sol; py::dict res = solve(be, o, o.cycles ? &sol : nullptr);
-        if (o.cycles) {
-            std::vector<int32_t> lab; for (auto& s : simp) lab.insert(lab.end(), s.first.begin(), s.first.end());
-            std::sort(lab.begin(), lab.end()); lab.erase(std::unique(lab.begin(), lab.end()), lab.end());   // the order of the 0-cells
-            cycles::ExplicitModel X(P, md_); X.name_by_vertices(lab); add_cycles(res, X, sol, o);
-        }
+        if (!o.any_cycles()) return solve(be, o);
+        std::vector<int32_t> lab; for (auto& s : simp) lab.insert(lab.end(), s.first.begin(), s.first.end());
+        std::sort(lab.begin(), lab.end()); lab.erase(std::unique(lab.begin(), lab.end()), lab.end());   // the order of the 0-cells
+        cycles::ExplicitModel X(P, md_); X.name_by_vertices(lab);
+        Solved sol; py::dict res = solve(be, o, &sol, [&](uint64_t p) { return X.pair(p); }); add_cycles(res, X, sol, o);
         return res;
     }, py::arg("simplices"), py::arg("maxdim") = -1, COMMON_ARGS, TORSION_ARGS, CYCLE_ARGS,
        "Simplicial complex from (vertices, birth) pairs; faces get the minimum birth of their cofaces.\n"

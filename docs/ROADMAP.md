@@ -173,6 +173,14 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 * **Next, in order:** (1) cubical and Čech, by pushing the Morse cycle through the chain map to the original complex (the planar engine needs its own route: region boundaries); (2) record the pairing during the certified run instead of running once more; (3) a cheap shortening step; (4) Laurent coefficients.
 * **Mutation check:** 13 deliberate bugs (order, implicit pairs, signs, essential chains, scaling, pairing prime) were each detected by `tests/test_cycles.py`. Repeat this when touching the order or the implicit pairs.
 
+## Cocycles, a drop-in for ripser.py, faster H2 (26 Dec 2026, branch `cocycles`)
+
+* Why: ripser.py has by far the most users of the Rips packages. `perseus/compat.py` is plain Python on two private entry points (`_rips_f32`, `_flag_f32`).
+* Rule kept: nothing ships that loses. `bench/ripser_py.py` first showed losses in H2 on noise, and a separate race on sparse matrices and vertex births a 40× loss. Hence the windowed coboundaries and neighbour lists (`docs/TECHNIQUES.md` §4.11). Race sparse input too after any change to the routing.
+* **Traps:** a cocycle on an edge-collapsed complex is not one on the complex, so no collapse with cocycles. Over Q with maxdim ≥ 2 the H1 engine orders cells differently from the certified run, so its cocycles are not covered by the candidates (`docs/CERTIFICATE.md` §9). `perseus.compat` must keep rounding to float32: doubles split ties and add tiny bars ripser.py does not have.
+* **Mutation check:** 11 changes to the new H2 code against the old engine as oracle, on barcodes, pairs, column counts and exact pivots: the 8 harmful ones were caught, the other 3 do not change the result.
+* **Next:** retune `collapse="auto"` for H2; giotto-ph's `ripser_parallel` interface (generators); cubical cycles.
+
 ## 3D and 4D cubical engine (26 Dec 2026, branch `cubical-compact`)
 
 * Why: CubicalRipser 0.1.0 is multithreaded and had overtaken 6.1 in 3D on two threads. `docs/TECHNIQUES.md` §4.6 describes the new storage, pruning and threading.
