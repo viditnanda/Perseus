@@ -1,5 +1,7 @@
 // cech_any.hpp -- Čech / alpha persistence of points in R^d: which engine, and at what threshold.
 //
+// In the plane one union-find on the dual graph of a Delaunay triangulation gives the barcode (cech_plane.hpp).
+//
 // For H_0 and H_1 the edge engine (cech_h1.hpp) is the fastest route from R^5 on, and in R^4 for moderate n:
 //  * edges: the critical edges and, for each class that dies, one relation found by a sweep over the edges.
 //    Nothing depends on d but the distance matrix; memory is about 10 n^2 bytes.
@@ -26,6 +28,7 @@
 #pragma once
 #include "cechd.hpp"
 #include "cech_h1.hpp"
+#include "cech_plane.hpp"
 #include "explicit_engine.hpp"
 #include "certify.hpp"
 #include <memory>
@@ -34,7 +37,7 @@ namespace perseus {
 namespace cechd {
 
 struct ChooseOptions {
-    std::string engine = "auto";          // auto | edges | delaunay | lazy | explicit
+    std::string engine = "auto";          // auto | plane | edges | delaunay | lazy | explicit
     std::string coeff = "Q";              // what the caller will compute: "Q", or a prime
     std::vector<uint64_t> fp;             // further prime fields the caller reports
     CertifyOptions cert;                  // how the caller certifies over Q (explicit route: the threshold check)
@@ -50,6 +53,7 @@ struct Choice {
     int rounds = 0;
     FilteredComplex complex;              // delaunay, explicit
     std::unique_ptr<LazyBackend> lazy;    // lazy
+    std::unique_ptr<cech_plane::Backend> plane;   // plane (a backend; plane->complex() where a complex is needed)
     Stats stats;
 };
 
@@ -164,18 +168,26 @@ inline Choice explicit_certified(const std::vector<double>& x, int d, int maxdim
 
 inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt) {
     const std::string& e = opt.engine;
-    if (e != "auto" && e != "edges" && e != "delaunay" && e != "lazy" && e != "explicit") throw std::runtime_error("cech engine: auto, edges, delaunay, lazy or explicit");
+    if (e != "auto" && e != "plane" && e != "edges" && e != "delaunay" && e != "lazy" && e != "explicit") throw std::runtime_error("cech engine: auto, plane, edges, delaunay, lazy or explicit");
     if (maxdim > MAXDEG) throw std::invalid_argument("cech: degrees up to " + std::to_string(MAXDEG) + " are supported (asked for " + std::to_string(maxdim) + ")");
     if (e == "edges" && maxdim > 1) throw std::invalid_argument("--engine edges: H0 and H1 only");
     if (e == "lazy" && maxdim > 3) throw std::invalid_argument("--engine lazy: degrees up to 3");
     if (e == "explicit") return explicit_certified(x, d, maxdim, scale, opt);
     const int n = (int)(x.size() / std::max(1, d));
+    const auto value = [scale](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
+    if (e == "plane" && d != 2) throw std::invalid_argument("--engine plane: points in the plane only");
+    if (d == 2 && (e == "auto" || e == "plane")) {
+        Choice ch; ch.engine = "plane"; ch.reason = "duality"; ch.plane.reset(new cech_plane::Backend(x, maxdim, value));
+        const cech_plane::Stats& p = ch.plane->st; ch.stats.dim = 2; ch.stats.input_points = p.points; ch.stats.duplicates = p.duplicates; ch.stats.delaunay_simplices = p.triangles; ch.stats.t_triangulate = p.t_triangulate;
+        for (int k = 0; k < 3; ++k) ch.stats.critical[k] = p.critical[k];
+        return ch;
+    }
     // (nearly) flat inputs make the triangulation degenerate everywhere, where exact predicates are slow
     const bool flat = d >= 2 && flatness(x, d) <= 1e-12;
     if (e == "edges" || (e == "auto" && maxdim <= 1 && (d >= 5 || (d == 4 && n <= 6000) || flat) && cech_h1::Engine::bytes_needed(n) <= opt.max_matrix)) {
         try {
             Choice ch; ch.engine = "edges"; ch.reason = "H0 and H1"; cech_h1::Engine h;
-            ch.complex = h.run(x, d, [&](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); });
+            ch.complex = h.run(x, d, value);
             ch.stats.dim = d; ch.stats.input_points = h.st.points; ch.stats.duplicates = h.st.duplicates; ch.stats.columns = h.st.reduced;
             ch.stats.critical[0] = h.st.points - h.st.duplicates; ch.stats.critical[1] = h.st.critical_edges; ch.stats.critical[2] = h.st.relations + h.st.extra;
             return ch;

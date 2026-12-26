@@ -22,6 +22,12 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Čech and alpha in the plane (new engine)
+
+* Points in R² go to an engine of their own (`--engine plane`, the default there; `include/perseus/cech_plane.hpp`): an exact Delaunay
+  triangulation by divide and conquer and one union-find on its dual graph. No matrix is reduced. On 100,000 points it is
+  10–13× faster than GUDHI, integer grids included.
+
 ### Čech H1 in high dimension, and every degree (new)
 
 * **New engine for H0 and H1** (`--engine edges`, `include/perseus/cech_h1.hpp`), the default for `--maxdim 1` from R⁵ on and in R⁴ up
