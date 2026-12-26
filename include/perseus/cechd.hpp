@@ -18,6 +18,8 @@
 #pragma once
 #include "cech3.hpp"
 #include "deld.hpp"
+#include "cech_cycles.hpp"
+#include <queue>
 #include <unordered_map>
 #include <array>
 #include <functional>
@@ -1234,6 +1236,55 @@ private:
         return flows.emplace(key, std::move(res)).first->second;
     }
 
+    // Representative cycles. The chain map from the Morse complex to the Čech complex sends a critical simplex to itself
+    // plus the flow of its boundary. For a Morse cycle z: while the boundary of z has a face σ that is the lower half
+    // of a gradient pair (σ, σ ∪ m), subtract the multiple of σ ∪ m that cancels it. The other faces of σ ∪ m are
+    // upper halves of the same ball or have a smaller ball, so the faces are taken in decreasing radius; at the end the
+    // boundary is zero, and everything added has a radius at most that of a critical cell of z.
+public:
+    struct Flow : cycles::ExpanderOf<Flow> {
+        std::shared_ptr<BuilderT> B; std::vector<int32_t> index;
+        template <class A> void apply(int k, const cycles::Expander::Terms<A>& z, A& ar, cycles::Simplices<A>& out) { B->expand_cycle(k, z, ar, out, index); }
+    };
+    static std::shared_ptr<cycles::Expander> expander(std::shared_ptr<BuilderT> b, const std::vector<double>& pts) {
+        auto F = std::make_shared<Flow>(); F->index = cycles::input_index(b->X.data(), (size_t)b->n, pts, b->d); F->B = std::move(b); return F;
+    }
+    template <class A, class Terms> void expand_cycle(int k, const Terms& z, A& ar, cycles::Simplices<A>& out, const std::vector<int32_t>& index) {
+        typedef typename A::T T;
+        detail::Arena* saved = detail::arena(); detail::arena() = &arena_; const double* savedM = Orth<FD>::dist_matrix(); const int savedN = Orth<FD>::dist_n();
+        struct Restore { detail::Arena* a; const double* M; int N; ~Restore() { detail::arena() = a; Orth<FD>::dist_matrix() = M; Orth<FD>::dist_n() = N; } } restore{saved, savedM, savedN};
+        if (!DM.empty()) { Orth<FD>::dist_matrix() = DM.data(); Orth<FD>::dist_n() = n; } else Orth<FD>::dist_matrix() = nullptr;
+        auto emit = [&](const int* v, const T& c) { for (int i = 0; i <= k; ++i) out.v.push_back(index[v[i]]); out.c.push_back(c); };
+        if (k == 0) { for (const auto& e : z) { const int v = e.first; emit(&v, e.second); } return; }
+        size_t base = (size_t)n; for (int j = 1; j < k; ++j) base += crit[j].size();
+        struct Open { double r2; Key f; bool operator<(const Open& o) const { return r2 < o.r2; } };
+        std::priority_queue<Open> heap; std::unordered_map<Key, T, KeyHash> bd, rest, add; std::vector<Key> order;
+        auto boundary = [&](const int* s, const T& c, int skip) {
+            for (int j = 0; j <= k; ++j) {
+                if (j == skip) continue;
+                int f[KV], t = 0; for (int i = 0; i <= k; ++i) if (i != j) f[t++] = s[i];
+                const Key key = detail::mkkey<KV>(f, k); const auto r = bd.try_emplace(key); ar.axpy(r.first->second, c, (j & 1) ? -1 : 1);
+                if (!r.second) continue;
+                double r2 = 0; if (k >= 2) { const int mask = support_mask(f, k); int S[KV], sc = 0; for (int i = 0; i < k; ++i) if (mask >> i & 1) S[sc++] = f[i]; Quick Q; if (quick(S, sc, Q) || quick_dd(S, sc, Q)) r2 = Q.R2; else if (!radius2(S, sc, r2)) r2 = 0; }
+                heap.push({r2, key});
+            }
+        };
+        for (const auto& e : z) { const Crit& c = crit[k][(size_t)e.first - base]; emit(c.v, e.second); boundary(c.v, e.second, -1); }
+        while (!heap.empty() && !ar.over) {
+            const Key f = heap.top().f; heap.pop(); const auto it = bd.find(f); const T c = it->second; bd.erase(it); if (A::zero(c)) continue;
+            const int* s = f.v.data(); const int mask = support_mask(s, k); int S[KV], sc = 0; for (int i = 0; i < k; ++i) if (mask >> i & 1) S[sc++] = s[i];
+            const int m = ball_m(S, sc); bool lower = m >= 0; for (int i = 0; i < k; ++i) if (s[i] == m) lower = false;
+            if (!lower) { ar.axpy(rest[f], c, 1); continue; }
+            int tau[KV], tc = 0, pm = -1; for (int i = 0; i <= k; ++i) { if (pm < 0 && (i == k || s[i] > m)) { pm = tc; tau[tc++] = m; } if (i < k) tau[tc++] = s[i]; }
+            const Key up = detail::mkkey<KV>(tau, tc); T x{}; ar.axpy(x, c, (pm & 1) ? 1 : -1);
+            const auto r = add.try_emplace(up); if (r.second) order.push_back(up); ar.axpy(r.first->second, x, 1);
+            boundary(tau, x, pm);
+        }
+        if (ar.over) return;
+        for (const auto& e : rest) if (!A::zero(e.second)) throw std::logic_error("cech: a representative cycle does not close");
+        for (const Key& u : order) { const T& c = add[u]; if (!A::zero(c)) emit(u.v.data(), c); }
+    }
+private:
     FilteredComplex assemble(int topdim, Scale scale) {
         auto val = [&](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
         FilteredComplex C;

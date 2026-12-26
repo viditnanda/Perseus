@@ -44,6 +44,7 @@ struct ChooseOptions {
     CertifyOptions cert;                  // how the caller certifies over Q (explicit route: the threshold check)
     double max_matrix = 6e9;              // edges: bytes the distance matrix and its companions may take
     size_t max_cells = 8000000;           // Delaunay route: give up beyond this many simplices (memory)
+    bool cycles = false;                  // keep what representative cycles need (Choice::expander); no lazy engine
     long long budget = 0;                 // lazy, degree 1: evaluations per column (0: max(2e5, 50 n); < 0: none)
     long long heap_cap = 20000000;        // lazy, any degree: heap entries per column (about 1.5 GB; < 0: none)
 };
@@ -55,6 +56,7 @@ struct Choice {
     FilteredComplex complex;              // delaunay, explicit
     std::unique_ptr<LazyBackend> lazy;    // lazy
     std::unique_ptr<cech_plane::Backend> plane;   // plane (a backend; plane->complex() where a complex is needed)
+    std::shared_ptr<cycles::Expander> expander;   // with ChooseOptions::cycles: from the cycles of the complex to chains of simplices
     Stats stats;
 };
 
@@ -62,6 +64,13 @@ struct Choice {
 template <class F> inline void with_builder(int maxdim, F f) {
     if (maxdim > MAXDEG) throw std::invalid_argument("cech: degrees up to " + std::to_string(MAXDEG) + " are supported (asked for " + std::to_string(maxdim) + ")");
     if (maxdim <= 3) { BuilderT<5> b; f(b); } else if (maxdim <= 6) { BuilderT<8> b; f(b); } else { BuilderT<MAXV> b; f(b); }
+}
+// the same, and the builder stays alive in the expander returned
+template <class F> inline std::shared_ptr<cycles::Expander> with_kept_builder(int maxdim, const std::vector<double>& x, F f) {
+    auto go = [&](auto b) { f(*b); typedef typename std::decay<decltype(*b)>::type B; return B::expander(b, x); };
+    if (maxdim <= 3) return go(std::make_shared<BuilderT<5>>());
+    if (maxdim <= 6) return go(std::make_shared<BuilderT<8>>());
+    return go(std::make_shared<BuilderT<MAXV>>());
 }
 // The degree to compute when 'asked' for. There is no homology in degree d and above, nor in degree n - 1 and
 // above; a request beyond MAXDEG that these do not settle is refused by choose().
@@ -158,7 +167,9 @@ inline Choice explicit_certified(const std::vector<double>& x, int d, int maxdim
     }
     double t = std::min(birth * (1 + 1e-9), R);
     while (true) {
-        FilteredComplex C; Stats st; with_builder(maxdim, [&](auto& b) { C = b.run(x, d, maxdim, t, scale); st = b.st; }); ch.rounds++;
+        FilteredComplex C; Stats st; ch.expander.reset(); auto build = [&](auto& b) { C = b.run(x, d, maxdim, t, scale); st = b.st; };
+        if (opt.cycles) ch.expander = with_kept_builder(maxdim, x, build); else with_builder(maxdim, build);
+        ch.rounds++;
         if (t >= R || detail_any::homology_vanishes(C, maxdim, opt)) { ch.complex = std::move(C); ch.stats = st; break; }
         t = std::min(t * 1.25, R);
     }
@@ -178,7 +189,7 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     const auto value = [scale](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
     if (e == "plane" && d != 2) throw std::invalid_argument("--engine plane: points in the plane only");
     if (d == 2 && (e == "auto" || e == "plane")) {
-        Choice ch; ch.engine = "plane"; ch.reason = "duality"; ch.plane.reset(new cech_plane::Backend(x, maxdim, value));
+        Choice ch; ch.engine = "plane"; ch.reason = "duality"; ch.plane.reset(new cech_plane::Backend(x, maxdim, value, opt.cycles)); ch.expander = ch.plane->expander();
         const cech_plane::Stats& p = ch.plane->st; ch.stats.dim = 2; ch.stats.input_points = p.points; ch.stats.duplicates = p.duplicates; ch.stats.delaunay_simplices = p.triangles; ch.stats.t_triangulate = p.t_triangulate;
         for (int k = 0; k < 3; ++k) ch.stats.critical[k] = p.critical[k];
         return ch;
@@ -188,7 +199,7 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     if (e == "edges" || (e == "auto" && maxdim <= 1 && (d >= 5 || (d == 4 && n <= 6000) || flat) && cech_h1::Engine::bytes_needed(n) <= opt.max_matrix)) {
         try {
             Choice ch; ch.engine = "edges"; ch.reason = "H0 and H1"; cech_h1::Engine h(4, opt.threads > 0 ? opt.threads : (int)std::max(1u, std::thread::hardware_concurrency()));
-            ch.complex = h.run(x, d, value);
+            ch.complex = h.run(x, d, value); if (opt.cycles) ch.expander = h.expander(x);
             ch.stats.dim = d; ch.stats.input_points = h.st.points; ch.stats.duplicates = h.st.duplicates; ch.stats.columns = h.st.reduced;
             ch.stats.critical[0] = h.st.points - h.st.duplicates; ch.stats.critical[1] = h.st.critical_edges; ch.stats.critical[2] = h.st.relations + h.st.extra;
             return ch;
@@ -200,12 +211,13 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     const bool triangulate = maxdim > 3 ? d <= 9 && (d <= 5 || sets > 3e6) : d <= 5 || (d == 6 && maxdim >= 2);
     if (e == "delaunay" || (e == "auto" && !flat && triangulate)) {
         Choice ch; ch.engine = "delaunay"; bool ok = false;
-        with_builder(maxdim, [&](auto& b) { ch.complex = b.run_delaunay(x, d, maxdim, scale, ok, e == "delaunay" ? 0 : opt.max_cells); ch.stats = b.st; });
+        auto build = [&](auto& b) { ch.complex = b.run_delaunay(x, d, maxdim, scale, ok, e == "delaunay" ? 0 : opt.max_cells); ch.stats = b.st; };
+        if (opt.cycles) ch.expander = with_kept_builder(maxdim, x, build); else with_builder(maxdim, build);
         if (ok) { ch.reason = maxdim > 3 ? "high degree" : "low dimension"; return ch; }
         if (e == "delaunay") throw std::runtime_error("--engine delaunay: the points do not affinely span R^d");
         // not full-dimensional, or too large: the other engines (which do not care)
     }
-    if (maxdim > 3) return explicit_certified(x, d, maxdim, scale, opt);
+    if (maxdim > 3 || opt.cycles) return explicit_certified(x, d, maxdim, scale, opt);
     Choice ch; ch.engine = "lazy";
     long long budget = -1;
     if (e == "auto") budget = opt.budget > 0 ? opt.budget : opt.budget == 0 ? std::max<long long>(200000, 50LL * n) : -1;

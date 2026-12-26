@@ -43,6 +43,7 @@
 #include "cech3.hpp"
 #include "complex.hpp"
 #include "crew.hpp"
+#include "cech_cycles.hpp"
 #include <vector>
 #include <cstdint>
 #include <cmath>
@@ -50,6 +51,8 @@
 #include <algorithm>
 #include <numeric>
 #include <queue>
+#include <memory>
+#include <unordered_map>
 #include <stdexcept>
 #include <string>
 
@@ -761,6 +764,42 @@ private:
         }
         for (Scratch& s : S) { st.visits += s.st.visits; st.scans += s.st.scans; st.climbs += s.st.climbs; st.candidates += s.st.candidates; st.link_skips += s.st.link_skips; st.seen_skips += s.st.seen_skips; }
     }
+
+    // ---------------------------------------------------------------- representative cycles
+public:
+    // The complex built by assemble(), read in the 1-skeleton: the edge cells are the tree edges, then one cycle per
+    // generator. The generator [a, b] is closed up by the tree path from b to a.
+    struct Loops : cycles::ExpanderOf<Loops> {
+        std::vector<int32_t> index;                                 // input index of a point
+        std::vector<Crit> tree, gen; std::vector<Col> col;          // col: empty when there are extra relations
+        std::vector<int32_t> up, depth;                             // the rooted spanning tree
+        template <class A> void apply(int k, const Terms<A>& z, A& ar, cycles::Simplices<A>& out) {
+            typedef typename A::T T;
+            if (k == 0) { for (const auto& e : z) { out.v.push_back(index[e.first]); out.c.push_back(e.second); } return; }
+            const int32_t base = (int32_t)(index.size() + tree.size());
+            std::unordered_map<int32_t, T> path, gens; std::vector<int32_t> seq, pseq;    // coefficient of the edge from v to up[v]; of a generator
+            auto add = [&ar](std::unordered_map<int32_t, T>& M, std::vector<int32_t>& order, int32_t i, const T& c, int64_t s) { const auto r = M.try_emplace(i); if (r.second) order.push_back(i); ar.axpy(r.first->second, c, s); };
+            for (const auto& e : z) {
+                const int32_t i = e.first - base; if (i < 0) throw std::logic_error("cycles: a tree edge in a cycle");
+                add(gens, seq, i, e.second, 1);
+                if (!col.empty()) for (const auto& t : col[i]) add(gens, seq, t.g, e.second, -(int64_t)t.c);
+            }
+            for (int32_t i : seq) {
+                const T c = gens[i]; if (A::zero(c)) continue;
+                int32_t a = gen[i].a, b = gen[i].b; out.v.push_back(index[a]); out.v.push_back(index[b]); out.c.push_back(c);
+                while (a != b) { if (depth[a] >= depth[b]) { add(path, pseq, a, c, -1); a = up[a]; } else { add(path, pseq, b, c, 1); b = up[b]; } }
+            }
+            for (int32_t v : pseq) { const T& c = path[v]; if (!A::zero(c)) { out.v.push_back(index[v]); out.v.push_back(index[up[v]]); out.c.push_back(c); } }
+        }
+    };
+    std::shared_ptr<cycles::Expander> expander(const std::vector<double>& pts) const {
+        auto L = std::make_shared<Loops>(); L->index = cycles::input_index(X.data(), (size_t)n, pts, d); L->tree = tree; L->gen = gen; if (extra.empty()) L->col = col;
+        std::vector<std::vector<int32_t>> adj(n); for (const Crit& e : tree) { adj[e.a].push_back(e.b); adj[e.b].push_back(e.a); }
+        L->up.assign(n, -1); L->depth.assign(n, 0); std::vector<int32_t> q; if (n) q.push_back(0);
+        for (size_t h = 0; h < q.size(); ++h) for (int32_t w : adj[q[h]]) if (w != L->up[q[h]]) { L->up[w] = q[h]; L->depth[w] = L->depth[q[h]] + 1; q.push_back(w); }
+        return L;
+    }
+private:
 
     // ---------------------------------------------------------------- output
     // Points; tree edges with their boundaries; generators as cycles. With no extra relation the generators

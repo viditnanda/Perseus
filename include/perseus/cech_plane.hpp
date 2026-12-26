@@ -27,6 +27,7 @@
 #pragma once
 #include "cech3.hpp"
 #include "cech_h1.hpp"
+#include "cech_cycles.hpp"
 #include "complex.hpp"
 #include "ring.hpp"
 #include "types.hpp"
@@ -170,7 +171,8 @@ public:
     bool keep_zero_length = false;
     Stats st;
     // pts: n pairs of coordinates; value(r^2) is the filtration value to report
-    template <class Val> Backend(const std::vector<double>& pts, int maxdim, Val value) : dmax(std::max(0, std::min(maxdim, 1))) {
+    // keep: what expander() needs is kept
+    template <class Val> Backend(const std::vector<double>& pts, int maxdim, Val value, bool keep = false) : dmax(std::max(0, std::min(maxdim, 1))) {
         cech3::detail::Arena arena; cech3::detail::Arena* saved = cech3::detail::arena(); cech3::detail::arena() = &arena;
         struct Restore { cech3::detail::Arena* a; ~Restore() { cech3::detail::arena() = a; } } restore{saved};
         const auto t0 = now(); Delaunay2 D; load(pts, D); D.build(); const auto t1 = now(); st.t_triangulate = secs(t0, t1);
@@ -179,13 +181,14 @@ public:
         std::vector<double> fe(H / 2, -1), ff(1, INF); std::vector<int32_t> face(H, 0), up(1, -1);
         auto P = [&](int32_t v) { return &D.P[v].x; };
         for (size_t e = 0; e < H; e += 2) if (D.alive((int32_t)e)) fe[e / 2] = cech_h1::detail::rounded_edge(P(D.org[e]), P(D.org[e + 1]), 2);
+        std::vector<int32_t> of(1, -1), into; std::vector<Region> regions;           // a half-edge of every face; keep: the face it was joined to
         std::vector<uint8_t> quick(H / 2, 0);                                     // the edge has joined its two faces already
         std::vector<std::pair<int32_t, int32_t>> flat;                            // (face, its longest edge): right and obtuse triangles
         for (int32_t e = 0; e < (int32_t)H; ++e) {
             if (!D.alive(e) || face[e]) continue;
             const int32_t e1 = D.lnext(e), e2 = D.lnext(e1);
             if (D.lnext(e2) != e || e1 == e || e2 == e || D.orient(D.org[e], D.org[e1], D.org[e2]) <= 0) continue;
-            const int32_t id = (int32_t)ff.size(); face[e] = face[e1] = face[e2] = id; up.push_back(-1);
+            const int32_t id = (int32_t)ff.size(); face[e] = face[e1] = face[e2] = id; up.push_back(-1); of.push_back(e);
             const double x = fe[e / 2], y = fe[e1 / 2], z = fe[e2 / 2]; int32_t le = e; double m = x; if (y > m) { m = y; le = e1; } if (z > m) { m = z; le = e2; }
             const double v = x + y + z - 2 * m < -1e-14 * m ? m : cech_h1::detail::rounded_triangle(P(D.org[e]), P(D.org[e1]), P(D.org[e2]), 2);
             ff.push_back(v); if (v == m) flat.push_back({id, le});
@@ -194,6 +197,7 @@ public:
         // A flat triangle dies as it is born, into the face across its longest edge (whose value is at least as large).
         // Two flat triangles can share their longest edge; the first takes it.
         for (const auto& t : flat) if (!quick[t.second / 2]) { quick[t.second / 2] = 1; up[t.first] = face[t.second ^ 1]; }
+        if (keep) into = up;
         std::vector<std::pair<double, int32_t>> order; order.reserve(2 * n + 16);
         for (size_t i = 0; i < H / 2; ++i) if (fe[i] >= 0 && !quick[i]) order.push_back({fe[i], (int32_t)i});
         std::sort(order.begin(), order.end());
@@ -204,12 +208,21 @@ public:
             const int32_t e = 2 * order[i].second; int32_t a = find(face[e]), b = find(face[e + 1]);
             if (a == b) { tree.push_back({order[i].first, D.org[e], D.org[e + 1]}); continue; }
             if (ff[a] < ff[b] || (ff[a] == ff[b] && a > b)) std::swap(a, b);       // b ends; the outside never does
-            up[b] = a;
-            if (ff[b] > order[i].first) { bars[1].push_back({val(order[i].first), val(ff[b])}); st.critical[2]++; }
+            up[b] = a; if (keep) into[b] = a;
+            if (ff[b] > order[i].first) { if (keep) regions.push_back({{val(order[i].first), val(ff[b])}, b, e}); bars[1].push_back({val(order[i].first), val(ff[b])}); st.critical[2]++; }
         }
         std::reverse(tree.begin(), tree.end()); std::sort(bars[1].begin(), bars[1].end());
         for (Tree& t : tree) { t.f = val(t.f); bars[0].push_back({0.0, t.f}); }
         if (n) bars[0].push_back({0.0, INF});
+        if (keep) {
+            std::stable_sort(regions.begin(), regions.end(), [](const Region& a, const Region& b) { return a.bar < b.bar; });
+            auto F = std::make_shared<Faces>(); std::vector<double> Y(2 * n); for (size_t i = 0; i < n; ++i) { Y[2 * i] = D.P[i].x; Y[2 * i + 1] = D.P[i].y; }
+            F->index = cycles::input_index(Y.data(), n, pts, 2); F->base = n + tree.size(); F->regions = std::move(regions); F->org = std::move(D.org); F->op = std::move(D.op); F->face = std::move(face); F->of = std::move(of);
+            F->first.assign(into.size() + 1, 0); for (int32_t p : into) if (p >= 0) F->first[p + 1]++;
+            for (size_t i = 1; i < F->first.size(); ++i) F->first[i] += F->first[i - 1];
+            F->child.resize(F->first.back()); std::vector<int32_t> at(F->first.begin(), F->first.end() - 1); for (size_t i = 0; i < into.size(); ++i) if (into[i] >= 0) F->child[at[into[i]]++] = (int32_t)i;
+            F->in.assign(into.size(), 0); faces = F;
+        }
         st.exact = D.exact; st.t_sweep = secs(t2, now());
         npts = n;
     }
@@ -230,10 +243,32 @@ public:
         if (dmax >= 1) for (const Bar& b : bars[1]) { const int32_t c = C.add_cell(1, b.birth, {}); C.add_cell(2, b.death, {{c, 1}}); }
         return C;
     }
+    // cycles of complex() as chains of edges (after construction with keep)
+    std::shared_ptr<cycles::Expander> expander() const { return faces; }
 private:
     typedef std::chrono::steady_clock::time_point TP;
     static TP now() { return std::chrono::steady_clock::now(); }
     static double secs(TP a, TP b) { return std::chrono::duration<double>(b - a).count(); }
+    struct Region { Bar bar; int32_t face, edge; };                 // the component of this face ended at this edge
+    // When a component ends at an edge of value s, every edge around it has value <= s (the larger ones have been
+    // swept), and its faces have values up to that of its highest face: the boundary of their union is a cycle of
+    // K_s that bounds when the highest face enters. A face stays below the one it was joined to, so the component
+    // is the subtree under its highest face. (It can contain faces below s, joined early; they are boundaries in K_s.)
+    struct Faces : cycles::ExpanderOf<Faces> {
+        size_t base = 0; std::vector<Region> regions; std::vector<int32_t> index, org, op, face, of, first, child; std::vector<uint8_t> in;
+        template <class A> void apply(int k, const Terms<A>& z, A& ar, cycles::Simplices<A>& out) {
+            if (k == 0) { for (const auto& e : z) { out.v.push_back(index[e.first]); out.c.push_back(e.second); } return; }
+            if (z.size() != 1 || z[0].first < (int64_t)base) throw std::logic_error("cycles: not a cell of a bar");      // the complex is a sum of intervals
+            const Region& R = regions[(z[0].first - base) / 2];
+            std::vector<int32_t> s{R.face}; in[R.face] = 1;
+            for (size_t h = 0; h < s.size(); ++h) for (int32_t i = first[s[h]]; i < first[s[h] + 1]; ++i) { in[child[i]] = 1; s.push_back(child[i]); }
+            auto put = [&](int32_t e) { typename A::T c{}; ar.axpy(c, z[0].second, 1); out.v.push_back(index[org[e]]); out.v.push_back(index[org[e ^ 1]]); out.c.push_back(c); };
+            put(in[face[R.edge]] ? R.edge : R.edge ^ 1);
+            for (int32_t f : s) { int32_t e = of[f]; for (int j = 0; j < 3; ++j, e = op[e ^ 1]) if (!in[face[e ^ 1]] && e / 2 != R.edge / 2) put(e); }
+            for (int32_t f : s) in[f] = 0;
+        }
+    };
+    std::shared_ptr<Faces> faces;
     struct Tree { double f; int32_t a, b; };
     int dmax; size_t npts = 0; double scale_back = 1; Barcode bars; std::vector<Tree> tree;
 
