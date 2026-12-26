@@ -66,18 +66,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, macos-15-intel]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ needs.meta.outputs.tag }}" }
-      - uses: pypa/cibuildwheel@v2.21
+      - uses: pypa/cibuildwheel@v4.4.0
         with: { package-dir: python }
-        env:
-          CIBW_SKIP: "pp* *musllinux* *i686*"
-          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28   # numpy no longer ships manylinux2014 wheels for new Pythons
-          CIBW_TEST_REQUIRES: numpy
-          CIBW_TEST_COMMAND: python -c "import perseus; r = perseus.cells([(0, 0.0, []), (1, 1.0, []), (2, 2.0, [(1, 12)])]); assert perseus.bad_primes(r) == [2, 3]"
+        # settings: [tool.cibuildwheel] in python/pyproject.toml, shared with ci.yml
       - uses: actions/upload-artifact@v4
         with: { name: "wheels-${{ matrix.os }}", path: wheelhouse/*.whl }
   sdist:

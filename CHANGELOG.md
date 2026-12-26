@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Python wheels for Windows, Python 3.14 and Linux on ARM (new)
+
+* `pip install perseus-tda` needs no compiler on 64-bit Windows (MinGW-w64 build, runtime linked statically), on Python 3.14,
+  or on 64-bit ARM Linux. CI builds the wheels for the oldest and newest supported Python on every push and runs the
+  cycle checker on them.
+
 ### Representative cycles (new)
 
 * **`--cycles`** and `cycles=True` (`rips`, `flag`, `simplices`, `cells`, `simplicial_set`): a cycle for every bar, finite

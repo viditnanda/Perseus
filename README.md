@@ -18,7 +18,7 @@ Perseus 6 is a rewrite from scratch. It does not read the old Perseus 4/5 input 
 
 ## Install
 
-Executables for Linux, macOS and Windows are attached to each [GitHub release](https://github.com/viditnanda/perseus/releases); the Python module is `pip install perseus-tda` (Linux and macOS). Then try `sh examples/cli/01_point_cloud.sh` or `python3 examples/python/01_point_cloud.py`.
+Executables for Linux, macOS and Windows are attached to each [GitHub release](https://github.com/viditnanda/perseus/releases); the Python module is `pip install perseus-tda` (Linux, macOS and Windows; no compiler needed). Then try `sh examples/cli/01_point_cloud.sh` or `python3 examples/python/01_point_cloud.py`.
 
 ## Build
 
