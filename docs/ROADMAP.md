@@ -188,6 +188,13 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 * Lessons: compare with a build **without** `-march=native`, which is what the wheels are; `make` does not rebuild when only the flags change (use `make -B`). A faster matching with another cell order made V-paths 30% longer and was dropped.
 * Not measured: more than two cores. Serial parts left: the union-finds of degrees 0 and d−1, sorting the critical cells within one dimension, collecting the bars.
 
+## Čech, after the edge engine (26 Dec 2026)
+
+* H1 with long bars in high dimension is settled by `cech_h1.hpp` (TECHNIQUES 4.13). H2 and H3 with long bars in d ≥ 7 are not: they still use the lazy and explicit routes of 4.10. The sweep of 4.13 (visit each cell at a lower bound for its critical cofaces, park it when it outlives the limit) should extend to them.
+* Not done yet in the edge engine: threads, and a version without the n × n matrix for more than 24,000 points.
+* The plane: GUDHI is faster than our Delaunay route in R², by about 1.2× on random points and 9× on integer grids, where the exact predicates dominate.
+* GCC scalarises 512-bit compiler vectors in a translation unit not compiled for AVX-512, even inside a function with that target, so portable GCC builds use the AVX2 kernels. Clang does not have the problem.
+
 ## Tried and measured, not adopted (do not repeat without a new idea)
 
 * **Planar engine (PR #2):**

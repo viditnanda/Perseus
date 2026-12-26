@@ -22,6 +22,18 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Čech H1 in high dimension, and every degree (new)
+
+* **New engine for H0 and H1** (`--engine edges`, `include/perseus/cech_h1.hpp`), the default for `--maxdim 1` from R⁵ on and in R⁴ up
+  to 6000 points. It follows the plan of Veločech (Bjerkevik, Giunti, Schenfisch, Scolamiero) with a different search order, vectorised
+  scans and relations over Z, so the certified Q barcode, `--coeff p`, `--integral`, `--image` and `--torsion` all apply. Inputs with
+  long bars that took minutes now take seconds. Memory is about 10 n² bytes; above 24,000 points the previous engines take over.
+* **Every degree up to d − 1**, at most 10. Before, degrees above 3 were left out without a message; a degree above 10 that could be
+  nonzero is now an error. The default is still `maxdim = 2`.
+* The Delaunay and explicit engines decide most predicates with a Cholesky solve and an error bound, in double or double-double.
+* `--engine` is now honoured for points in R³ on the command line, as it was in Python.
+* Benchmarks against Veločech: `bench/cech_rd/vs_velocech.py`.
+
 ### Python wheels for Windows, Python 3.14 and Linux on ARM (new)
 
 * `pip install perseus-tda` needs no compiler on 64-bit Windows (MinGW-w64 build, runtime linked statically), on Python 3.14,

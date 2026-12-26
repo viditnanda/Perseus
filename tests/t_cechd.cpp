@@ -135,6 +135,21 @@ static void compare(const std::string& name, const std::vector<Pt>& X, int maxdi
     } catch (std::exception& e) { check(false, name + ": lazy threw " + e.what()); }
 }
 
+// every degree up to D - 1, with the wide builders: the explicit and the Delaunay route against brute force
+template <int KV> static void compare_all_degrees(const std::string& name, const std::vector<Pt>& X) {
+    const int D = (int)X[0].size(), md = D - 1; std::string why;
+    std::vector<Pt> U = X; std::sort(U.begin(), U.end()); U.erase(std::unique(U.begin(), U.end()), U.end());
+    Result b = solve_all(brute_cech(U, md + 1, std::numeric_limits<double>::infinity()), md);
+    auto one = [&](const FilteredComplex& C, const std::string& route) {
+        const std::string v = C.validate(true); check(v.empty(), name + ", " + route + ": valid (" + v + ")");
+        Result a = solve_all(C, md);
+        check(same_bars(a.f2, b.f2, md, why), name + ", " + route + ": F_2 (" + why + ")"); check(same_bars(a.f3, b.f3, md, why), name + ", " + route + ": F_3 (" + why + ")");
+        check(same_bars(a.q, b.q, md, why), name + ", " + route + ": Q (" + why + ")"); check(a.bad == b.bad, name + ", " + route + ": bad primes '" + a.bad + "' vs '" + b.bad + "'");
+    };
+    { cechd::BuilderT<KV> bl; one(bl.run(flat(X), D, md, std::numeric_limits<double>::infinity(), cechd::Scale::Squared), "explicit"); }
+    { cechd::BuilderT<KV> bl; bool ok = false; FilteredComplex C = bl.run_delaunay(flat(X), D, md, cechd::Scale::Squared, ok); if (ok) one(C, "delaunay"); }
+}
+
 int main(int argc, char** argv) {
     int trials = argc > 1 ? atoi(argv[1]) : 10;
     std::mt19937_64 R(7);
@@ -153,6 +168,17 @@ int main(int argc, char** argv) {
             std::vector<Pt> Z(n, Pt(D)); for (auto& p : Z) { double s = 0; for (auto& c : p) { c = G(R); s += c * c; } for (auto& c : p) c /= std::sqrt(s); }   // sphere
             compare("sphere d=" + std::to_string(D) + " #" + std::to_string(t), Z, md, 0.8);
         }
+    }
+    // all degrees
+    for (int t = 0; t < std::max(1, trials / 2); ++t) for (int D : {5, 6, 7, 8}) {
+        const int n = D + 3 + (int)(R() % 2); const std::string s = " d=" + std::to_string(D) + " #" + std::to_string(t);
+        auto run = [&](const std::string& nm, const std::vector<Pt>& Z) { if (D <= 7) compare_all_degrees<8>(nm + s, Z); if (D == 8 || t == 0) compare_all_degrees<12>(nm + s + " wide", Z); };
+        std::vector<Pt> X(n, Pt(D)); for (auto& p : X) for (auto& c : p) c = U(R);
+        run("all degrees, generic", X);
+        for (auto& p : X) { double s2 = 0; for (auto& c : p) { c = G(R); s2 += c * c; } for (auto& c : p) c /= std::sqrt(s2); } run("all degrees, sphere", X);
+        for (auto& p : X) for (auto& c : p) c = (double)(R() % 3); run("all degrees, integers", X);
+        X.assign(D + 1, Pt(D, 0.0)); for (int i = 0; i < D; ++i) X[i][i] = 1; X[D].assign(D, 1.0 / D); X.push_back(Pt(D, 0.0)); run("all degrees, simplex", X);
+        X.clear(); for (int i = 0; i < D; ++i) for (int sg : {-1, 1}) { Pt p(D, 0.0); p[i] = sg; X.push_back(p); } if (D == 5) run("all degrees, cross-polytope", X);   // H_{d-1} = one bar
     }
     // high dimension: the filtered predicates run on the squared-distance matrix
     for (int t = 0; t < std::max(1, trials / 3); ++t) {
@@ -200,7 +226,7 @@ int main(int argc, char** argv) {
         std::vector<double> Rm(49); for (auto& v : Rm) v = N(Q);
         for (int i = 0; i < 300; ++i) { double a = U2(Q), c = U2(Q), p[7] = {std::cos(a), std::sin(a), std::cos(c), std::sin(c), 0, 0, 0};
             for (int j = 0; j < 7; ++j) { double s2 = 0.01 * N(Q); for (int k = 0; k < 7; ++k) s2 += Rm[j * 7 + k] * p[k]; T.push_back(s2); } }
-        o.engine = "auto"; o.budget = 2000; cechd::Choice au = cechd::choose(T, 7, 1, cechd::Scale::Radius, o);
+        o.engine = "auto"; o.max_matrix = 0; o.budget = 2000; cechd::Choice au = cechd::choose(T, 7, 1, cechd::Scale::Radius, o);
         bool gave = false; try { run_field(*au.lazy, 2, 0, 1, nullptr); } catch (const cechd::Builder::BudgetExceeded&) { gave = true; }
         check(gave, "torus: the lazy engine gives up on a small budget");
         o.engine = "explicit"; cechd::Choice ex = cechd::choose(T, 7, 1, cechd::Scale::Radius, o);

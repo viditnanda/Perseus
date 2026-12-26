@@ -87,13 +87,21 @@ _cechd_inputs = [("uniform R4", rng.random((300, 4)), 2), ("RP2 in R4", np.c_[_s
 for name, X, md in _cechd_inputs:
     path = f"{TMP}/cechd_{name.replace(' ', '_')}.txt"; np.savetxt(path, X, fmt="%.17g")
     ref = None
-    for eng in ("auto", "delaunay", "lazy", "explicit"):
-        if eng == "delaunay" and X.shape[1] > 6: continue
+    for eng in ("auto", "edges", "delaunay", "lazy", "explicit"):
+        if eng == "delaunay" and X.shape[1] > 6 or eng == "edges" and md > 1: continue
         r = perseus.cech(X, maxdim=md, engine=eng)
         compare(f"cech {name} engine {eng}", r, ["points", path, "--filtration", "cech", "--maxdim", str(md), "--engine", eng])
         if ref is None: ref = r
         else: check(f"cech {name}: {eng} = auto", py_bars(r) == py_bars(ref) and sorted(r["certificate"]["bad_primes"]) == sorted(ref["certificate"]["bad_primes"]))
-    check(f"cech {name}: engine reported", ref["cech"]["engine"] in ("delaunay", "lazy", "explicit"), ref["cech"])
+    check(f"cech {name}: engine reported", ref["cech"]["engine"] in ("edges", "delaunay", "lazy", "explicit"), ref["cech"])
+# every degree up to d - 1: the cross-polytope in R^6 has one H_5 bar, from 1/sqrt(2)-ish cells to the centre, and an
+# explicit answer in top degree; asking beyond d - 1 changes nothing; beyond the supported degree is an error
+X = np.vstack([np.eye(6), -np.eye(6)])
+r = perseus.cech(X, maxdim=5); top = [b for b in r["barcode"][5]]
+check("cech all degrees: cross-polytope in R^6", len(r["barcode"]) == 6 and len(top) == 1 and abs(top[0][1] - 1) < 1e-12 and abs(top[0][0] - np.sqrt(5 / 6)) < 1e-12, r["barcode"][5])
+check("cech all degrees: maxdim above d - 1", len(perseus.cech(X, maxdim=40)["barcode"]) == 6)
+try: perseus.cech(np.random.default_rng(0).random((30, 20)), maxdim=12); check("cech: unsupported degree refused", False)
+except ValueError: check("cech: unsupported degree refused", True)
 
 # a sparse cloud large enough for the automatic sparse route
 X = rng.random((3000, 3)); np.savetxt(f"{TMP}/big.txt", X)

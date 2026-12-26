@@ -1,6 +1,10 @@
 // cech_any.hpp -- Čech / alpha persistence of points in R^d: which engine, and at what threshold.
 //
-// Three engines compute the same Morse complex filtration (cechd.hpp):
+// For H_0 and H_1 the edge engine (cech_h1.hpp) is the fastest route from R^5 on, and in R^4 for moderate n:
+//  * edges: the critical edges and, for each class that dies, one relation found by a sweep over the edges.
+//    Nothing depends on d but the distance matrix; memory is about 10 n^2 bytes.
+// Otherwise three engines compute the same Morse complex filtration (cechd.hpp), in degrees up to
+// cechd::MAXDEG (the lazy one up to 3):
 //  * delaunay: the critical cells are faces of the Delaunay triangulation (deld.hpp), found by local tests;
 //    exact, no threshold, and the fastest route whenever the triangulation is small (d <= 5, and d = 6 for
 //    degrees >= 2 -- its size grows like n^ceil(d/2) in the worst case and fast in d for random points).
@@ -21,6 +25,7 @@
 // explicit_certified(), passing LazyBackend::max_critical_r2().
 #pragma once
 #include "cechd.hpp"
+#include "cech_h1.hpp"
 #include "explicit_engine.hpp"
 #include "certify.hpp"
 #include <memory>
@@ -29,10 +34,11 @@ namespace perseus {
 namespace cechd {
 
 struct ChooseOptions {
-    std::string engine = "auto";          // auto | delaunay | lazy | explicit
+    std::string engine = "auto";          // auto | edges | delaunay | lazy | explicit
     std::string coeff = "Q";              // what the caller will compute: "Q", or a prime
     std::vector<uint64_t> fp;             // further prime fields the caller reports
     CertifyOptions cert;                  // how the caller certifies over Q (explicit route: the threshold check)
+    double max_matrix = 6e9;              // edges: bytes the distance matrix and its companions may take
     size_t max_cells = 8000000;           // Delaunay route: give up beyond this many simplices (memory)
     long long budget = 0;                 // lazy, degree 1: evaluations per column (0: max(2e5, 50 n); < 0: none)
     long long heap_cap = 20000000;        // lazy, any degree: heap entries per column (about 1.5 GB; < 0: none)
@@ -46,6 +52,18 @@ struct Choice {
     std::unique_ptr<LazyBackend> lazy;    // lazy
     Stats stats;
 };
+
+// f(builder) with the narrowest builder that holds the cells of dimension maxdim + 1
+template <class F> inline void with_builder(int maxdim, F f) {
+    if (maxdim > MAXDEG) throw std::invalid_argument("cech: degrees up to " + std::to_string(MAXDEG) + " are supported (asked for " + std::to_string(maxdim) + ")");
+    if (maxdim <= 3) { BuilderT<5> b; f(b); } else if (maxdim <= 6) { BuilderT<8> b; f(b); } else { BuilderT<MAXV> b; f(b); }
+}
+// The degree to compute when 'asked' for. There is no homology in degree d and above, nor in degree n - 1 and
+// above; a request beyond MAXDEG that these do not settle is refused by choose().
+inline int relevant_degree(int asked, int d, size_t n) {
+    const int k = std::max(0, std::min(asked, d - 1));
+    return k > MAXDEG && n < (size_t)MAXDEG + 2 ? MAXDEG : k;
+}
 
 inline double centroid_bound(const std::vector<double>& x, int d) {
     size_t n = x.size() / d; if (n == 0) return 0;
@@ -131,12 +149,12 @@ inline Choice explicit_certified(const std::vector<double>& x, int d, int maxdim
     const double R = centroid_bound(x, d);
     if (birth < 0) {
         if (maxdim <= 1) birth = gabriel_bound(x, d);
-        else { Builder b; b.lazy_prepare(x, d, maxdim, R); birth = std::sqrt(b.max_critical_r2()); }
+        else with_builder(maxdim, [&](auto& b) { b.lazy_prepare(x, d, maxdim, R); birth = std::sqrt(b.max_critical_r2()); });
     }
     double t = std::min(birth * (1 + 1e-9), R);
     while (true) {
-        Builder b; FilteredComplex C = b.run(x, d, maxdim, t, scale); ch.rounds++;
-        if (t >= R || detail_any::homology_vanishes(C, maxdim, opt)) { ch.complex = std::move(C); ch.stats = b.st; break; }
+        FilteredComplex C; Stats st; with_builder(maxdim, [&](auto& b) { C = b.run(x, d, maxdim, t, scale); st = b.st; }); ch.rounds++;
+        if (t >= R || detail_any::homology_vanishes(C, maxdim, opt)) { ch.complex = std::move(C); ch.stats = st; break; }
         t = std::min(t * 1.25, R);
     }
     ch.reason = t >= R ? "threshold: enclosing bound" : "threshold: past the last critical cell of degree <= maxdim, where the homology vanishes";
@@ -146,18 +164,35 @@ inline Choice explicit_certified(const std::vector<double>& x, int d, int maxdim
 
 inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt) {
     const std::string& e = opt.engine;
-    if (e != "auto" && e != "delaunay" && e != "lazy" && e != "explicit") throw std::runtime_error("cech engine: auto, delaunay, lazy or explicit");
+    if (e != "auto" && e != "edges" && e != "delaunay" && e != "lazy" && e != "explicit") throw std::runtime_error("cech engine: auto, edges, delaunay, lazy or explicit");
+    if (maxdim > MAXDEG) throw std::invalid_argument("cech: degrees up to " + std::to_string(MAXDEG) + " are supported (asked for " + std::to_string(maxdim) + ")");
+    if (e == "edges" && maxdim > 1) throw std::invalid_argument("--engine edges: H0 and H1 only");
+    if (e == "lazy" && maxdim > 3) throw std::invalid_argument("--engine lazy: degrees up to 3");
     if (e == "explicit") return explicit_certified(x, d, maxdim, scale, opt);
     const int n = (int)(x.size() / std::max(1, d));
     // (nearly) flat inputs make the triangulation degenerate everywhere, where exact predicates are slow
-    if (e == "delaunay" || (e == "auto" && (d <= 5 || (d == 6 && maxdim >= 2)) && flatness(x, d) > 1e-12)) {
-        Choice ch; ch.engine = "delaunay";
-        Builder b; bool ok = false;
-        ch.complex = b.run_delaunay(x, d, maxdim, scale, ok, e == "delaunay" ? 0 : opt.max_cells); ch.stats = b.st;
-        if (ok) { ch.reason = "low dimension"; return ch; }
-        if (e == "delaunay") throw std::runtime_error("--engine delaunay: the points do not affinely span R^d");
-        // not full-dimensional, or too large: the lazy engine (which does not care)
+    const bool flat = d >= 2 && flatness(x, d) <= 1e-12;
+    if (e == "edges" || (e == "auto" && maxdim <= 1 && (d >= 5 || (d == 4 && n <= 6000) || flat) && cech_h1::Engine::bytes_needed(n) <= opt.max_matrix)) {
+        try {
+            Choice ch; ch.engine = "edges"; ch.reason = "H0 and H1"; cech_h1::Engine h;
+            ch.complex = h.run(x, d, [&](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); });
+            ch.stats.dim = d; ch.stats.input_points = h.st.points; ch.stats.duplicates = h.st.duplicates; ch.stats.columns = h.st.reduced;
+            ch.stats.critical[0] = h.st.points - h.st.duplicates; ch.stats.critical[1] = h.st.critical_edges; ch.stats.critical[2] = h.st.relations + h.st.extra;
+            return ch;
+        } catch (const cech_h1::Unsupported&) { if (e == "edges") throw; }            // extreme coordinates: the other engines
     }
+    // In degrees above 3 the choice is between all sets of maxdim + 2 points and the triangulation with all its
+    // faces, whose number explodes with d: the sets when they are few, or from R^10 on.
+    double sets = 1; for (int i = 0; i < maxdim + 2; ++i) sets *= std::max(0.0, (double)(n - i)) / (i + 1);
+    const bool triangulate = maxdim > 3 ? d <= 9 && (d <= 5 || sets > 3e6) : d <= 5 || (d == 6 && maxdim >= 2);
+    if (e == "delaunay" || (e == "auto" && !flat && triangulate)) {
+        Choice ch; ch.engine = "delaunay"; bool ok = false;
+        with_builder(maxdim, [&](auto& b) { ch.complex = b.run_delaunay(x, d, maxdim, scale, ok, e == "delaunay" ? 0 : opt.max_cells); ch.stats = b.st; });
+        if (ok) { ch.reason = maxdim > 3 ? "high degree" : "low dimension"; return ch; }
+        if (e == "delaunay") throw std::runtime_error("--engine delaunay: the points do not affinely span R^d");
+        // not full-dimensional, or too large: the other engines (which do not care)
+    }
+    if (maxdim > 3) return explicit_certified(x, d, maxdim, scale, opt);
     Choice ch; ch.engine = "lazy";
     long long budget = -1;
     if (e == "auto") budget = opt.budget > 0 ? opt.budget : opt.budget == 0 ? std::max<long long>(200000, 50LL * n) : -1;
