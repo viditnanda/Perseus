@@ -436,8 +436,9 @@ public:
         if (kmin == 0) { out.bars[0] = bars0; out.clear_out[0] = tree; cleared = tree; }
         else if (cleared_in) cleared = *cleared_in;
         for (int k = std::max(1, kmin); k <= kmax; ++k) {
-            if (k == 1 && dmax == 1 && use_h1_engine) { h1_degree(ring, out, sink); continue; }
-            cone_degree(ring, k, k == dmax, cleared, out, sink);
+            if (k == 1 && use_h1_engine && (dmax == 1 || std::is_same<typename std::decay<Sink>::type, NoSink>::value)) h1_degree(ring, out, sink);
+            else
+                cone_degree(ring, k, k == dmax, cleared, out, sink);
             cleared = out.clear_out[k];
         }
         return out;
@@ -967,6 +968,11 @@ private:
         constexpr bool SINK = !std::is_same<typename std::decay<Sink>::type, NoSink>::value;
         typedef typename R::T T;
         typedef std::vector<std::pair<int, T>> SVec;
+        // With degrees above 1 to follow, the pairs have to be those of cone_degree, whose order inside a level is by colex index, that
+        // is by w for the triangles abw, except that the triangle with the apex comes first at a cone level. There it is the only one
+        // that counts, since the relations of the others follow. At other levels ab is killed by abw for the first w, a pair that
+        // stays implicit, and the killing triangles of older classes are what degree 2 may clear.
+        const bool above = dmax >= 2; Clear deaths;
         // NUM: the row number (h1_classes.hpp) of an active edge, 0 for the others; by vertices, or by rank in sparse mode. Mostly
         // untouched, hence calloc
         struct Table { int32_t* p; explicit Table(size_t n) : p((int32_t*)std::calloc(std::max<size_t>(1, n), sizeof(int32_t))) { if (!p) throw std::bad_alloc(); } ~Table() { std::free(p); } Table(const Table&) = delete; Table& operator=(const Table&) = delete; };
@@ -996,7 +1002,11 @@ private:
             const bool kills = w < a ? cls.relation(ab, bw, aw) : w < b ? cls.relation(bw, ab, aw) : cls.relation(bw, aw, ab);
             if (!kills) return;
             const std::pair<int32_t, T> y = cls.youngest(); const int g = cls.rank_of_class(y.first); const T cg = y.second;
-            if (pairs) { int32_t tv[3] = {a, b, w}; std::sort(tv, tv + 3); pairs->finite[1][edge_index(EA[g], EB[g])] = comb(tv, 3); }
+            if (above ? g != yr : pairs != nullptr) {
+                int32_t tv[3] = {a, b, w}; std::sort(tv, tv + 3); const idx_t t = comb(tv, 3);
+                if (above) deaths.push_back(t);
+                if (pairs) pairs->finite[1][edge_index(EA[g], EB[g])] = t;
+            }
             ++out.additions;
             if (ring.partly_zero(cg)) out.unlucky = true;
             if (!ring.is_pm1(cg)) {
@@ -1017,17 +1027,22 @@ private:
         for (size_t r = 0; r < NE && SP; ++r) {
             const int a = EA[r], b = EB[r], u = find(a), v = find(b);
             if (u != v) { par[std::max(u, v)] = std::min(u, v); continue; }        // no common earlier neighbour
-            int third = -1; SC.clear();
+            if (above && APEX[r] >= 0) {
+                const int z = APEX[r]; const int32_t az = rk(a, z), bz = rk(b, z);
+                if (num[az] || num[bz]) { activate((int)r); process(a, b, z, num[r], num[az], num[bz], (int)r); }
+                continue;
+            }
+            int third = -1; SC.clear(); bool late = false;               // late: the first free w is not the first w
             for (size_t p = NOFF[a], q = NOFF[b], pe = NOFF[a + 1], qe = NOFF[b + 1]; p < pe && q < qe;) {
                 if (NBV[p] < NBV[q]) ++p; else if (NBV[q] < NBV[p]) ++q;
                 else {
                     if (NBR[p] < (int32_t)r && NBR[q] < (int32_t)r) {
-                        if (num[NBR[p]] || num[NBR[q]]) SC.push_back({NBV[p], NBR[p], NBR[q]}); else if (third < 0) third = NBV[p];
+                        if (num[NBR[p]] || num[NBR[q]]) SC.push_back({NBV[p], NBR[p], NBR[q]}); else if (third < 0) { third = NBV[p]; if (above && !SC.empty()) { late = true; SC.push_back({NBV[p], NBR[p], NBR[q]}); } }
                     }
                     ++p; ++q;
                 }
             }
-            if (third >= 0) { if (pairs) pairs->h1_third[r] = third; }
+            if (third >= 0 && !late) { if (pairs && !above) pairs->h1_third[r] = third; }
             else activate((int)r);
             for (auto& c : SC) if (num[r] || num[c[1]] || num[c[2]]) process(a, b, c[0], num[r], num[c[1]], num[c[2]], (int)r);
         }
@@ -1038,28 +1053,40 @@ private:
             int u = find(a), v = find(b);
             bool born = (u == v);
             if (!born) par[std::max(u, v)] = std::min(u, v);
-            if (born) {
-                bool free_w = false;
-                for (int t = 0; t < WORDS; ++t) if (W fr = Ga[t] & Gb[t] & ~(Aa[t] | Ab[t])) {
-                    free_w = true;
-                    if (pairs) pairs->h1_third[r] = t * 64 + __builtin_ctzll(fr);    // abw comes first in its level
-                    break;
-                }
-                if (!free_w) activate((int)r);
-            }
             const int32_t* const na = num + (size_t)a * N; const int32_t* const nb = num + (size_t)b * N;
+            auto enter = [&]() { G[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63); };
+            if (above && APEX[r] >= 0) {
+                const int z = APEX[r]; if (na[z] || nb[z]) { activate((int)r); process(a, b, z, na[b], na[z], nb[z], (int)r); }
+                enter(); continue;
+            }
+            int late = -1;                                                 // the first free w, when it is not the first w
+            if (born) {
+                bool free_w = false, seen = false;
+                for (int t = 0; t < WORDS; ++t) {
+                    const W L = Ga[t] & Gb[t], fr = L & ~(Aa[t] | Ab[t]);
+                    if (fr) {
+                        const int w = t * 64 + __builtin_ctzll(fr); free_w = true;
+                        if (above) { if (seen || (L & (fr & (0 - fr)) - 1)) late = w; } else if (pairs) pairs->h1_third[r] = w;    // abw comes first in its level
+                        break;
+                    }
+                    seen |= L != 0;
+                }
+                if (!free_w || late >= 0) activate((int)r);
+            }
             auto at = [&](int w) { const int32_t e = na[b], aw = na[w], bw = nb[w]; if (e || aw || bw) process(a, b, w, e, aw, bw, (int)r); };
             if (AL[a].size() + AL[b].size() > (size_t)WORDS / 4 + 4) {
                 W any = 0; for (int t = 0; t < WORDS; ++t) any |= CB[t] = Ga[t] & Gb[t] & (Aa[t] | Ab[t]);      // all of C before the first triangle: processing changes ACT
+                if (late >= 0) CB[late >> 6] |= W(1) << (late & 63);
                 if (any) for (int t = 0; t < WORDS; ++t) for (W m = CB[t]; m; m &= m - 1) at(t * 64 + __builtin_ctzll(m));
             } else if (!AL[a].empty() || !AL[b].empty()) {
                 C.clear();
                 for (int w : AL[a]) if ((Gb[w >> 6] >> (w & 63)) & 1) C.push_back(w);
                 for (int w : AL[b]) if (w != a && ((Ga[w >> 6] >> (w & 63)) & 1)) C.push_back(w);
+                if (late >= 0) C.push_back(late);
                 std::sort(C.begin(), C.end()); C.erase(std::unique(C.begin(), C.end()), C.end());
                 for (int w : C) at(w);
             }
-            G[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63);
+            enter();
         }
         const double INF = std::numeric_limits<double>::infinity();
         // d_2 has at most NE rows and columns with 3 entries +-1
@@ -1070,6 +1097,7 @@ private:
             if constexpr (SINK) { cls.support(c, tmp); sink(g, -1, tmp); }
         }
         std::sort(out.bars[1].begin(), out.bars[1].end());
+        if (above) { std::sort(deaths.begin(), deaths.end()); out.clear_out[1] = std::move(deaths); }
     }
 };
 
