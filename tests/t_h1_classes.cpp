@@ -9,7 +9,7 @@
 #include <map>
 #include <random>
 using namespace perseus;
-static long checks = 0, fails = 0, killed = 0;
+static long checks = 0, fails = 0, killed = 0, overflows = 0, exact = 0;
 static void check(bool ok, const char* what, int t) { ++checks; if (!ok) { ++fails; if (fails <= 20) fprintf(stderr, "FAIL input %d: %s\n", t, what); } }
 static std::vector<std::pair<double, double>> bars(const std::vector<Bar>& b) { std::vector<std::pair<double, double>> r; for (auto& x : b) r.push_back({x.birth, x.death}); std::sort(r.begin(), r.end()); return r; }
 struct Out {
@@ -27,6 +27,22 @@ template <class R> void compare(const RipsInput& I, const RipsInput& S, const R&
     for (size_t lim : {(size_t)30000, (size_t)150000, (size_t)0}) { RipsBackend B(I, 1); B.h1_limit = lim; check(run(B, ring) == ref, "another memory limit, tables", t); }
     for (size_t lim : {(size_t)3 << 30, (size_t)60000, (size_t)0}) { RipsBackend B(S, 1); B.h1_limit = lim; const Out o = run(B, ring); check(o.b == ref.b, "neighbour lists", t); }
     RipsBackend C(I, 2); check(bars(C.run(ring, 0, 1, nullptr).bars[1]) == ref.b, "the cohomology engine", t);
+}
+// Q64 with room for numerators and denominators up to 1 only, so that small inputs overflow
+struct Tight : Q64 {
+    T tight(T a) const { return a.n > 1 || a.n < -1 || a.d > 1 ? bad() : a; }
+    T add(T a, T b) const { return tight(Q64::add(a, b)); }
+    T mul(T a, T b) const { return tight(Q64::mul(a, b)); }
+};
+// exact rationals: an overflow of the 64-bit ring has to be seen by the caller, who then repeats the run with big ones
+static void rationals(const RipsInput& I, int t) {
+    RipsBackend A(I, 1), C(I, 2); QHyb big; const auto ref = bars(C.run(big, 0, 1, nullptr).bars[1]);
+    for (size_t lim : {(size_t)3 << 30, (size_t)0}) {
+        A.h1_limit = lim; Q64 q; const auto b = bars(A.run(q, 0, 1, nullptr).bars[1]); check(q.overflow || b == ref, "64-bit rationals", t);
+        Tight s; const auto d = bars(A.run(s, 0, 1, nullptr).bars[1]); if (s.overflow) ++overflows; else { ++exact; check(d == ref, "no overflow reported, but wrong bars", t); }
+        QHyb h; check(bars(A.run(h, 0, 1, nullptr).bars[1]) == ref, "big rationals", t);
+        CertifyOptions c; c.threads = 1; c.classify = false; check(bars(certify(A, c).first.bars[1]) == ref, "certify", t);
+    }
 }
 int main(int argc, char** argv) {
     const int T = argc > 1 ? atoi(argv[1]) : 600; std::mt19937_64 g(argc > 2 ? strtoull(argv[2], nullptr, 10) : 1);
@@ -47,7 +63,8 @@ int main(int argc, char** argv) {
         RipsInput S = I; if (!(S.threshold < 1e299)) S.threshold = enclosing_radius(I), I.threshold = S.threshold;
         std::vector<WEdge> E = radius_edges(S, S.threshold); as_graph(S, E);
         compare(I, S, GF2(), t); compare(I, S, Mont<uint32_t, 1>(std::vector<uint64_t>{t % 2 ? 3u : 7u}), t);
+        rationals(I, t);
         if (t % 4 == 0) compare(I, S, Mont<uint64_t, 2>(std::vector<uint64_t>{2305843009213693951ull, 2305843009213693921ull}), t);
     }
-    printf("t_h1_classes: %ld checks, %ld failures (%ld classes killed)\n", checks, fails, killed); return fails != 0;
+    printf("t_h1_classes: %ld checks, %ld failures (%ld classes killed; with little room for rationals %ld runs overflowed, %ld did not)\n", checks, fails, killed, overflows, exact); return fails != 0;
 }

@@ -91,7 +91,8 @@ public:
     std::vector<int32_t> alive() const { std::vector<int32_t> c; for (size_t i = 0; i < class_rank.size(); ++i) if (class_rank[i] >= 0) c.push_back((int32_t)i); std::sort(c.begin(), c.end(), [&](int32_t a, int32_t b) { return class_rank[a] < class_rank[b]; }); return c; }
 
 private:
-    const R ring; const size_t LIMIT; bool long_cols = false, long_rows = !F2;
+    const R& ring;                                                     // not a copy: exact rings record overflows in themselves
+    const size_t LIMIT; bool long_cols = false, long_rows = !F2;
     size_t ecap = 0, ccap = 0, EW = 0, SW = 0, CW = 0;                 // capacities; words of a column, of its summary, of a row
     std::vector<int32_t> row_rank, class_rank, free_rows, free_classes, hit;   // rank of the edge of a row, of the birth edge of a class; -1: unused
     std::vector<W> RB, CB, CS, bits; std::vector<SVec> rows; std::vector<std::vector<int32_t>> cols; SVec bar, tmp;
@@ -115,9 +116,11 @@ private:
         for (size_t i = 0; i < x.size(); ++i) if (x[i].first != y[i].first || !ring.is_zero(ring.add(x[i].second, ring.neg(y[i].second)))) return false;
         return true;
     }
+    // zero where there is none, which happens only after an overflow, when the ring calls everything zero and the run is void
     T coefficient(int32_t e, int32_t c) const {
         if (!lists()) return ring.one();
-        const SVec& r = rows[e]; return std::lower_bound(r.begin(), r.end(), c, [](const std::pair<int32_t, T>& a, int32_t k) { return a.first < k; })->second;
+        const SVec& r = rows[e]; const auto it = std::lower_bound(r.begin(), r.end(), c, [](const std::pair<int32_t, T>& a, int32_t k) { return a.first < k; });
+        return it != r.end() && it->first == c ? it->second : ring.zero();
     }
     void list(int32_t c) {                                             // hit = the rows with class c
         hit.clear();
