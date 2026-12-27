@@ -544,7 +544,7 @@ int main(int argc, char** argv) {
             if (o.engine != "auto" && o.engine != "plane" && o.engine != "edges" && o.engine != "delaunay" && o.engine != "lazy" && o.engine != "explicit") { fprintf(stderr, "--engine with --filtration %s: auto, plane, edges, delaunay, lazy or explicit\n", o.filtration.c_str()); return 1; }
             if (P.n > 0 && (any_cycles || P.pdim != 3 || (o.engine != "auto" && o.engine != "delaunay"))) {
                 // R^d (cech_any.hpp): the Delaunay route, the lazy engine, or the explicit Morse complex at a certified threshold
-                const int D = P.pdim; const cechd::Scale sc = cech3::parse_scale(o.scale);
+                const int D = P.pdim; cechd::Scale sc = cech3::parse_scale(o.scale); cech3::normalise(P.pts, D, sc);
                 o.maxdim = cechd::relevant_degree(o.maxdim, D, P.pts.size() / D);
                 cechd::ChooseOptions co; co.engine = o.engine; co.coeff = o.coeff.empty() ? "Q" : o.coeff; co.fp = o.fp;
                 co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads; co.threads = o.threads; co.cycles = any_cycles;
@@ -553,7 +553,7 @@ int main(int argc, char** argv) {
                     if (!o.stats) return;
                     const cechd::Stats& s = ch.lazy ? ch.lazy->stats() : ch.stats;
                     fprintf(stderr, "  [cech in R^%d: %zu points (%zu duplicates removed); engine %s (%s)%s", D, s.input_points, s.duplicates, ch.engine.c_str(), ch.reason.c_str(), extra);
-                    if (ch.engine == "explicit") fprintf(stderr, "; threshold %.6g after %d round%s", ch.threshold, ch.rounds, ch.rounds == 1 ? "" : "s");
+                    if (ch.engine == "explicit") fprintf(stderr, "; threshold %.6g after %d round%s", ch.threshold * sc.unit, ch.rounds, ch.rounds == 1 ? "" : "s");
                     if (ch.engine == "delaunay" || ch.engine == "plane") fprintf(stderr, "; %zu Delaunay simplices, triangulate %.3f s", s.delaunay_simplices, s.t_triangulate);
                     fprintf(stderr, "; critical cells"); for (int k = 0; k <= std::min(cechd::MAXV - 1, o.maxdim + 1); ++k) fprintf(stderr, " %zu", s.critical[k]);
                     fprintf(stderr, "; %.3f s]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - tc0).count());

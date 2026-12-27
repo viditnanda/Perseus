@@ -45,7 +45,33 @@
 namespace perseus {
 namespace cech3 {
 
-enum class Scale { Radius, Squared, Diameter };     // filtration value: r, r^2 (GUDHI's alpha convention), 2r
+// The filtration value reported for a ball: r, r^2 (GUDHI's alpha convention) or 2r. 'unit': the coordinates were divided by it.
+struct Scale {
+    int kind = 0; double unit = 1;
+    static const Scale Radius, Squared, Diameter;
+    bool operator==(const Scale& o) const { return kind == o.kind; }
+    double value(double r2) const { return kind == 1 ? r2 * unit * unit : kind == 0 ? std::sqrt(r2) * unit : 2 * std::sqrt(r2) * unit; }
+};
+inline const Scale Scale::Radius{0, 1}, Scale::Squared{1, 1}, Scale::Diameter{2, 1};
+
+// Divides the coordinates by a power of two, exactly, so that the extent of the points is about 1, and records the factor in
+// 'scale': the engines work with products of many coordinates (the vectorised ones in single precision), which would overflow or
+// underflow otherwise. For the same reason coordinates are rounded to multiples of about 2^-128 of the extent, which leaves every
+// coordinate above 2^-75 of it as it is and moves a radius by less than 1e-37 of it.
+inline void normalise(std::vector<double>& x, int d, Scale& scale) {
+    double ext = 0; const size_t D = (size_t)std::max(1, d);
+    for (size_t c = 0; c < D && c < x.size(); ++c) {
+        double lo = x[c], hi = x[c]; for (size_t i = c; i < x.size(); i += D) { if (!std::isfinite(x[i])) return; lo = std::min(lo, x[i]); hi = std::max(hi, x[i]); }
+        ext = std::max(ext, hi / 2 - lo / 2);
+        if (lo == hi) for (size_t i = c; i < x.size(); i += D) x[i] = 0;        // an exact translation
+    }
+    if (!(ext > 0)) return;
+    int e; std::frexp(ext, &e);
+    if (scale == Scale::Squared && (e > 505 || e < -480)) throw std::invalid_argument("cech: squared radii are out of the range of doubles here; ask for radii");
+    if (e >= -4 && e <= 4) e = 0;
+    if (e) { for (double& v : x) v = std::ldexp(v, -e); scale.unit *= std::ldexp(1.0, e); }
+    for (double& v : x) if (std::fabs(v) < 0x1p-75 && v != 0) v = std::ldexp(std::nearbyint(std::ldexp(v, 128)), -128);
+}
 
 struct Stats {
     size_t input_points = 0, duplicates = 0, apex_points = 0;
@@ -575,6 +601,12 @@ private:
     }
 
     // ---------------------------------------------------------------- critical cells
+    // an exact squared radius as a double, to a few units in the last place. 'refine' orders by such values wherever they differ by
+    // more than 1e-11, so every approximate radius has to be better than that.
+    static double approx(const Qv& q) {
+        if (q.iok) return (double)q.inum / (double)q.iden;
+        double a = 0, b = 0; for (int i = 0; i < q.num.n; ++i) a += q.num.p[i]; for (int i = 0; i < q.den.n; ++i) b += q.den.p[i]; return a / b;
+    }
     uint64_t key2(int a, int b) const { if (a > b) std::swap(a, b); return (uint64_t)a * (uint64_t)n + (uint64_t)b; }
     uint64_t key3(int a, int b, int c) const { int s[3] = {a, b, c}; std::sort(s, s + 3); return ((uint64_t)s[0] * (uint64_t)n + (uint64_t)s[1]) * (uint64_t)n + (uint64_t)s[2]; }
     static void circumcentre(const P3& A, const P3& B, const P3& C, P3& cc) {   // relative to A, in the plane of ABC
@@ -600,7 +632,9 @@ private:
                     double uu = detail::dot(u, u), vv = detail::dot(v, v), ww = detail::dot(w, w);
                     P3 x = {(uu * vw.x + vv * wu.x + ww * uv.x) / (2 * D), (uu * vw.y + vv * wu.y + ww * uv.y) / (2 * D), (uu * vw.z + vv * wu.z + ww * uv.z) / (2 * D)};
                     detail::Tet4 q; for (int k = 0; k < 4; k++) q.v[k] = t.v[k];
-                    std::sort(q.v, q.v + 4); q.g = detail::dot(x, x); TT.push_back(q);
+                    std::sort(q.v, q.v + 4); q.g = detail::dot(x, x);
+                    if (!(D * D > 1e-4 * uu * vv * ww)) { detail::Scope sc; q.g = approx(exact_tet(q.v)); }     // thin: D is mostly rounding
+                    TT.push_back(q);
                 }
             }
             for (auto& e : ED) {   // edges: crowded iff a vertex of the star lies in the diametral ball
@@ -621,9 +655,11 @@ private:
                     int o = -1; for (int k = 0; k < 4; k++) { int v = tets[u].v[k]; if (v != f[0] && v != f[1] && v != f[2]) o = v; }
                     if (inside(f, 2, o)) continue;
                 }
-                P3 cc; circumcentre(X[f[0]], X[f[1]], X[f[2]], cc);
+                P3 cc; circumcentre(X[f[0]], X[f[1]], X[f[2]], cc); double g = detail::dot(cc, cc);
                 int s[3] = {f[0], f[1], f[2]}; std::sort(s, s + 3);
-                T.push_back({s[0], s[1], s[2], detail::dot(cc, cc)});
+                { const P3 a = detail::sub(X[f[1]], X[f[0]]), b = detail::sub(X[f[2]], X[f[0]]), ab = detail::cross(a, b);
+                  if (!(detail::dot(ab, ab) > 1e-4 * detail::dot(a, a) * detail::dot(b, b))) { detail::Scope sc; g = approx(exact_tri(s[0], s[1], s[2])); } }
+                T.push_back({s[0], s[1], s[2], g});
             }
         }
         for (int p = 0; p < n; p++) for (auto& pr : adj[p]) if (!pr.second) { P3 d = detail::sub(X[pr.first], X[p]); E.push_back({p, pr.first, 0.25 * detail::dot(d, d)}); }
@@ -741,19 +777,19 @@ private:
     int canonical_edge(int p, int q) {   // the canonical point strictly inside the (perturbed) ball of pq
         uint64_t kk = key2(p, q);
         auto it = canonMemo.find(kk); if (it != canonMemo.end()) return it->second;
-        const P3& A = X[p]; const P3& B = X[q]; P3 mid = {(A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2}; P3 ab = detail::sub(B, A);
-        double rr = 0.25 * detail::dot(ab, ab) * (1 + 1e-9); int ev[2] = {p, q};
+        const P3& A = X[p]; const P3& B = X[q]; P3 ab = detail::sub(B, A); const double slack = 1e-9 * detail::dot(ab, ab); int ev[2] = {p, q};      // differences only: the edge may be tiny
         detail::Orth<FD> O; O.build(X.data(), ev, 1);
-        int m = ball_search(ev, 2, [&](int z) { P3 d = detail::sub(X[z], mid); return detail::dot(d, d) <= rr; }, [&](int z) { return inside_sign(O, ev, 1, z) < 0; });
+        int m = ball_search(ev, 2, [&](int z) { return detail::dot(detail::sub(X[z], A), detail::sub(X[z], B)) <= slack; }, [&](int z) { return inside_sign(O, ev, 1, z) < 0; });
         canonMemo.emplace(kk, m); return m;
     }
     int canonical_tri(int p, int q, int r) {   // ... of the minimum enclosing ball of pqr (its vertices count if inside)
         int ov = obtuse_vertex(p, q, r);
         if (ov >= 0) { int tv[3] = {p, q, r}; return canonical_edge(tv[(ov + 1) % 3], tv[(ov + 2) % 3]); }
         P3 cc; circumcentre(X[p], X[q], X[r], cc);
-        double rr = detail::dot(cc, cc) * (1 + 1e-9); P3 Cn = {X[p].x + cc.x, X[p].y + cc.y, X[p].z + cc.z}; int tv[3] = {p, q, r};
+        const P3 a = detail::sub(X[q], X[p]), b = detail::sub(X[r], X[p]), ab = detail::cross(a, b); const double sin2 = detail::dot(ab, ab) / (detail::dot(a, a) * detail::dot(b, b));
+        double rr = detail::dot(cc, cc) * (1 + 1e-9 + 1e-14 / sin2); int tv[3] = {p, q, r};      // a thin triangle: the centre is less accurate
         detail::Orth<FD> O; O.build(X.data(), tv, 2);
-        return ball_search(tv, 3, [&](int z) { P3 d = detail::sub(X[z], Cn); return detail::dot(d, d) <= rr; }, [&](int z) { return inside_sign(O, tv, 2, z) < 0; });
+        return ball_search(tv, 3, [&](int z) { P3 d = detail::sub(detail::sub(X[z], X[p]), cc); return !(detail::dot(d, d) > rr); }, [&](int z) { return inside_sign(O, tv, 2, z) < 0; });
     }
     // chains: entries (critical cell, coefficient), sorted by cell
     void add_span(std::vector<std::pair<int32_t, int64_t>>& acc, int64_t s, const Span& sp) {
@@ -822,7 +858,7 @@ private:
 
     FilteredComplex assemble(int maxdim, Scale scale) {
         const double U = std::ldexp(1.0, -2 * SCALE_S);
-        auto val = [&](double g2) { double r2 = g2 * U; return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
+        auto val = [&](double g2) { return scale.value(g2 * U); };
         auto real = [&](const int* v, int k) { for (int i = 0; i < k; i++) if (v[i] >= nReal) return false; return true; };
         FilteredComplex C;
         std::vector<std::pair<int32_t, int64_t>> bd;
@@ -877,7 +913,8 @@ private:
 // critical cells of dimension <= maxdim + 1 (maxdim clamped to 0..2: R^3 has no higher homology).
 inline FilteredComplex morse_complex(const std::vector<double>& xyz, int maxdim, Scale scale = Scale::Radius, Stats* stats = nullptr) {
     Builder b;
-    FilteredComplex C = b.run(xyz, maxdim, scale);
+    std::vector<double> x = xyz; normalise(x, 3, scale);
+    FilteredComplex C = b.run(x, maxdim, scale);
     if (stats) *stats = b.st;
     return C;
 }

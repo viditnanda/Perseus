@@ -154,7 +154,7 @@ private:
     }
     // all critical simplices with TOP vertices, by longest edge
     template <int TOP> struct Walk {
-        Enumerator& E; Scratch* S = nullptr; int n; double L = 0, bound = 0; float Lf = 0; int32_t v[TOP]; detail::Kernels<TOP - 1> K;
+        Enumerator& E; Scratch* S = nullptr; int n; double L = 0, bound = 0, thin[TOP + 1] = {}; float Lf = 0; int32_t v[TOP]; detail::Kernels<TOP - 1> K;
         int32_t cand[detail::SLOTS]; int nc = 0, killer = -1; alignas(64) float near[TOP][detail::SLOTS];           // points deep in the ball of ab, and their distances to v[i]
         explicit Walk(Enumerator& e) : E(e), n(e.n), K(detail::Kernels<TOP - 1>::table(e.width)) {}
         bool below(int i, int j) const {                            // the edge ij comes before ab = v[0] v[1]
@@ -166,6 +166,7 @@ private:
             v[0] = a; const double T = E.T2 * (1 + 1e-9);
             for (int b = a + 1; b < n; ++b) {
                 v[1] = b; L = E.drow(a)[b]; Lf = E.row(a)[b]; if (L / 4 > T) continue;
+                if (!(Lf > 1e-30f)) { all<2>(); continue; }                // squared distances leave the range of floats
                 if constexpr (TOP == 2) edge(a, b);
                 else {
                     bound = std::min(T, L * ((TOP - 1) / (2.0 * TOP)) * (1 + 1e-6));
@@ -182,6 +183,9 @@ private:
         // σ = v[0..k), its inverse Cayley-Menger matrix; the simplices of TOP vertices that extend it
         template <int k> void grow(const double (&C)[k + 1][k + 1]) {
             constexpr float u = 6e-8f; S->st.faces++;
+            // The entries of an inverse matrix have errors of about 1e-15 times the square of its size (measured with |ab|^2 as the
+            // unit), and z and tq inherit them. The tests below have slacks of 1e-6 and 1e-7, so tq has to be larger than that by far.
+            { double m = std::fabs(C[0][0]) / L; for (int i = 1; i <= k; ++i) { m = std::max(m, std::fabs(C[0][i])); for (int j = 1; j <= i; ++j) m = std::max(m, std::fabs(C[i][j]) * L); } thin[k] = std::max(1.0, m * m) * L; }
             detail::ScanArgs<k> s; const float c = (2 * k + 6) * u, Lm = Lf * (1 + 1e-6f); s.lim = Lf; s.c0 = (float)C[0][0];
             float M[k], sum = 0, P = -s.c0;
             for (int i = 0; i < k; ++i) {
@@ -216,7 +220,7 @@ private:
                     bool ok = true; for (int i = 0; i < k && ok; ++i) ok = s.row[i][y] <= Lf && below(v[i], y);
                     if (!ok) continue;
                     double z[k + 1]; const double tq = coords<k>(C, y, z); v[k] = y;
-                    if (!(tq > 1e-9 * L)) { all<k + 1>(); continue; }           // too thin for this arithmetic
+                    if (!(tq > 1e-9 * thin[k])) { all<k + 1>(); continue; }           // too thin for this arithmetic
                     if (R2 + z[0] * z[0] / (2 * tq) > bound * (1 + 1e-6)) continue;
                     double C2[k + 2][k + 2]; for (int i = 0; i <= k; ++i) { for (int j = 0; j <= k; ++j) C2[i][j] = C[i][j] - z[i] * z[j] / tq; C2[i][k + 1] = C2[k + 1][i] = z[i] / tq; }
                     C2[k + 1][k + 1] = -1 / tq;
@@ -234,12 +238,12 @@ private:
         }
         template <int k> void all() {                               // every extension of v[0..k), left to the exact predicates
             if constexpr (k == TOP) put(-1, false);
-            else for (int y = v[k - 1] + 1; y < n; ++y) { bool ok = true; for (int i = 0; i < k && ok; ++i) ok = y != v[i] && below(v[i], y); if (ok) { v[k] = y; all<k + 1>(); } }
+            else for (int y = k == 2 ? 0 : v[k - 1] + 1; y < n; ++y) { bool ok = true; for (int i = 0; i < k && ok; ++i) ok = y != v[i] && below(v[i], y); if (ok) { v[k] = y; all<k + 1>(); } }
         }
         template <int k> void last(const double (&C)[k + 1][k + 1], int y) {
             for (int i = 0; i < k; ++i) if (!below(v[i], y)) return;
             S->st.left++; double z[k + 1]; const double tq = coords<k>(C, y, z); v[k] = y;
-            if (!(tq > 1e-7 * L)) { put(-1, false); return; }
+            if (!(tq > 1e-7 * thin[k])) { put(-1, false); return; }
             const double t = z[0] / tq, r2 = -C[0][0] / 2 + z[0] * t / 2; double lw = t; float w[k + 1]; const float* r[k + 1];
             if (r2 > bound * (1 + 1e-6)) return;
             for (int i = 0; i < k; ++i) { const double a = C[0][i + 1] - t * z[i + 1]; lw = std::min(lw, a); w[i] = (float)std::max(a, 0.0); r[i] = E.row(v[i]); }

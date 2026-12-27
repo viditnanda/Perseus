@@ -191,6 +191,8 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 ## Čech, after the edge engine (26 Dec 2026)
 
 * H1 with long bars in high dimension is settled by `cech_h1.hpp` (TECHNIQUES 4.13). H2 and H3 with long bars in d ≥ 7 are fast up to about 1,000 (H2) and 200 (H3) points, by brute force made cheap (`cech_dense.hpp`, TECHNIQUES 4.16, 26 Dec 2026). That is still n^4 and n^5. Beyond, the sweep of 4.13 (visit each cell at a lower bound for its critical cofaces, park it when it outlives the limit) should extend to triangles, with the scan of 4.16 as its kernel; the other plan is the duality in `docs/CECH_LONG_BARS.md` on branch `note-cech-long-bars`.
+* **Robustness (27 Dec 2026, branch `cech-robust`, TECHNIQUES 4.17).** Random clouds and exact integer grids do not test the filters. Lattices with a step like 1/7, rotated lattices and points 1e-15 apart do, and they gave wrong barcodes before. After any change to a filter run `t_cech_robust 6000 <seed>` with a few seeds, not only `make test-cech`.
+* Compiling the Python module takes 4.8 GB and 280 s: one translation unit, in which every engine is instantiated for about 15 coefficient types (8,058 functions). It should be split.
 * Not done yet in the edge engine: parallel commits (the reductions, 20–40% of the sweep, run in order), and a version without the n × n matrix for more than 24,000 points.
 * The plane has its own engine now (`cech_plane.hpp`, TECHNIQUES 4.15), faster than GUDHI on every input tried.
 * GCC scalarises 512-bit compiler vectors in a translation unit not compiled for AVX-512, even inside a function with that target, so portable GCC builds use the AVX2 kernels. Clang does not have the problem.

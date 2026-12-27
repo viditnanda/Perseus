@@ -294,7 +294,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
     const int D = (int)points.shape(1);
     std::vector<double> X(points.data(), points.data() + points.size());
     int md = cechd::relevant_degree(maxdim, D, (size_t)points.shape(0));
-    cechd::Scale sc = cech3::parse_scale(scale);
+    cechd::Scale sc = cech3::parse_scale(scale); cech3::normalise(X, D, sc);
     cechd::ChooseOptions co; co.engine = engine; co.coeff = o.coeff; co.fp = o.fp;
     co.cert.mode = o.mode; co.cert.seed = o.seed; co.cert.target_log2 = -o.target; co.cert.threads = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency()); co.threads = o.threads; co.cycles = o.any_cycles();
     cechd::Choice ch; bool gave_up = false;
@@ -304,7 +304,7 @@ static py::dict solve_cech_any(py::array_t<double, py::array::c_style | py::arra
         py::dict info;
         info["dimension"] = D; info["points"] = s.input_points; info["duplicates"] = s.duplicates;
         info["engine"] = c.engine; info["reason"] = c.reason; info["lazy_gave_up"] = gave_up;
-        if (c.engine == "explicit") { info["threshold"] = c.threshold; info["rounds"] = c.rounds; }
+        if (c.engine == "explicit") { info["threshold"] = c.threshold * sc.unit; info["rounds"] = c.rounds; }
         if (c.engine == "delaunay" || c.engine == "plane") info["delaunay_simplices"] = s.delaunay_simplices;
         py::list cc; for (int k = 0; k <= std::min(cechd::MAXV - 1, md + 1); ++k) cc.append(s.critical[k]); info["critical_cells"] = py::tuple(cc);
         return info;
