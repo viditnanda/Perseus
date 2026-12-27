@@ -1,6 +1,15 @@
-# Build and test on every push and pull request.
+# Build and test every pull request, and main after a merge. A push to a branch without a pull request runs nothing;
+# use "Run workflow" in the Actions tab for that.
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+# a new push to a pull request cancels the run for the previous one; runs on main are never cancelled
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   unix:
     strategy:
