@@ -433,7 +433,7 @@ static py::list lhom_to_py(const laurent::LHomology& H) {
 }
 
 // the same route choice as the command line: the implicit Rips engine, on neighbour lists when prefer_lists says so, else on
-// tables, edge-collapsed for maxdim >= 2; the explicit flag complex for engine="sparse", or when colex indices would overflow
+// tables, edge-collapsed for maxdim >= 2 when that pays; the explicit flag complex for engine="sparse", or when colex indices would overflow
 static py::dict solve_rips(RipsInput& R, int maxdim, const std::string& engine, const std::string& collapse, const SolveOpts& o) {
     if (engine != "auto" && engine != "implicit" && engine != "lists" && engine != "sparse") throw std::invalid_argument("engine must be 'auto', 'implicit', 'lists' or 'sparse'");
     if (!std::isfinite(R.threshold)) R.threshold = enclosing_radius_any(R);
@@ -466,8 +466,9 @@ static py::dict solve_rips(RipsInput& R, int maxdim, const std::string& engine, 
     if (!fits && engine == "auto") return explicit_flag();
     if (!lists) R.densify();
     // a cycle on the collapsed complex is one on the complex itself; a cocycle is not, so then there is no collapse
-    if (!lists) collapse_implicit_input(R, maxdim, collapse == "full" || o.cocycles ? "off" : collapse);
-    RipsBackend be(R, maxdim);
+    // "auto": the engine decides during its first run
+    if (!lists && collapse != "auto") collapse_implicit_input(R, maxdim, collapse == "full" || o.cocycles ? "off" : collapse);
+    RipsBackend be(R, maxdim); if (collapse == "auto" && !o.cocycles) be.collapse_on_demand();
     if (!o.any_cycles()) return solve(be, o);
     cycles::RipsModel X(be); if (o.cocycles && o.coeff != "Q" && o.coeff != "q" && o.coeff != "0") X.hint = o.coc;
     Solved sol; py::dict res = solve(be, o, &sol, [&](uint64_t p) { return X.pair(p); }); add_cycles(res, X, sol, o);

@@ -179,7 +179,7 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 * Rule kept: nothing ships that loses. `bench/ripser_py.py` first showed losses in H2 on noise, and a separate race on sparse matrices and vertex births a 40× loss. Hence the windowed coboundaries and neighbour lists (`docs/TECHNIQUES.md` §4.11). Race sparse input too after any change to the routing.
 * **Traps:** a cocycle on an edge-collapsed complex is not one on the complex, so no collapse with cocycles. Over Q with maxdim ≥ 2 the H1 engine orders cells differently from the certified run, so its cocycles are not covered by the candidates (`docs/CERTIFICATE.md` §9). `perseus.compat` must keep rounding to float32: doubles split ties and add tiny bars ripser.py does not have.
 * **Mutation check:** 11 changes to the new H2 code against the old engine as oracle, on barcodes, pairs, column counts and exact pivots: the 8 harmful ones were caught, the other 3 do not change the result.
-* **Next:** retune `collapse="auto"` for H2; giotto-ph's `ripser_parallel` interface (generators); cubical cycles.
+* **Next:** the collapse rule (`docs/TECHNIQUES.md` §4.4) for the components of a disconnected graph as well, and a cheap sign of long bars, the one case it sees late; giotto-ph's `ripser_parallel` interface (generators); cubical cycles.
 
 ## 3D and 4D cubical engine (26 Dec 2026, branch `cubical-compact`)
 

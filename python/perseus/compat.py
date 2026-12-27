@@ -183,9 +183,7 @@ def _solve(dm, n, maxdim, thresh, coeff, do_cocycles):
             warnings.warn("Some edges enter before one of their vertices; they are moved to the birth of the later one.")
             v = np.maximum(v, low)
         return _flag_f32(i, j, v, births, maxdim, coeff, cocycles), len(i)
-    # edge collapse pays in high degrees and on large thresholded inputs, not for a full run through H2 or on few points
-    off = n <= 130 or (maxdim == 2 and thresh == np.inf)
-    res = _rips_f32(dm, maxdim, thresh, coeff, cocycles, "off" if off else "auto")
+    res = _rips_f32(dm, maxdim, thresh, coeff, cocycles, "auto")
     return res, res["num_edges"]
 
 

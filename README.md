@@ -192,7 +192,7 @@ H0 uses union-find whenever every 1-cell has boundary ±(v − w).
 
 **Sparse Rips / flag** (`--engine sparse`; automatic when the flag complex is small next to n²: n ≥ 2048, average degree at most 64 at the threshold, and at most n²/50 simplices, counted before anything is built): the radius graph is built directly, with a grid for low-dimensional point clouds, and the flag complex is enumerated from adjacency lists. Memory is linear in the number of simplices. Example: 8,000 points in the unit cube with 13,056 edges at r = 0.047 take 0.04 s and 13 MB through H2. The dense engine needs 0.7 s and 750 MB for the same input.
 
-**Vietoris–Rips** (dense): the complex is never built. For maxdim ≥ 2 it is first edge-collapsed (`--collapse auto|on|full|off`), then one of two engines runs:
+**Vietoris–Rips** (dense): the complex is never built. For maxdim ≥ 2 the filtration can first be edge-collapsed (`--collapse auto|on|full|off`). With `auto`, the default, the run starts without, and hands over to the collapse if it turns out to be expensive (see [`docs/TECHNIQUES.md`](docs/TECHNIQUES.md) §4.4). One of two engines runs:
 
 * **Cone-level cohomology.**
   * The filtration is refined by *levels*, i.e. the rank of the longest edge.
@@ -549,7 +549,7 @@ The reductions themselves run in order, so the gain from a second thread is 1.1�
 
 RedZeD's memory on the small inputs (about 475 MB) is that of its Python process and is left out. RedZeD is faster through H_1 (dragon, fractal, the random metric) and on the small sphere, partly because its times exclude process start and reading the input. From degree 2 up on O(3), fractal and random16, Perseus is 12–100× faster than RedZeD and 44–260× faster than Ripser (more on random16 H≤7, which Perseus finishes in under 0.01 s). O(3) has two components at r = 1.4 (SO(3) and its reflection), which Perseus reduces in parallel and with less memory; through H_3 on 4,096 points that took 0.74–0.86 s in 6.0.
 
-For degree 2 and up, Perseus 6 first runs its own iterated edge collapse (Boissonnat–Pritam, in the shift-and-trim form of Glisse–Pritam), implemented with bitsets. It keeps the collapse only when it actually removes edges. Against GUDHI's edge collapse followed by Ripser on the collapsed graph, the strongest Rips pipeline we know of (same script and inputs, identical barcodes; the collapse pipeline's time includes building GUDHI's complex and writing the collapsed graph):
+For degree 2 and up, Perseus 6.1 first ran its own iterated edge collapse (Boissonnat–Pritam, in the shift-and-trim form of Glisse–Pritam; now only where a rule expects it to pay, see `docs/TECHNIQUES.md` §4.4), implemented with bitsets, and kept it only when it removed edges. Against GUDHI's edge collapse followed by Ripser on the collapsed graph, the strongest Rips pipeline we know of (same script and inputs, identical barcodes; the collapse pipeline's time includes building GUDHI's complex and writing the collapsed graph):
 
 | case | edges before → after collapse | collapse + Ripser | Perseus 6.1, F_2 |
 |---|---|---|---|
