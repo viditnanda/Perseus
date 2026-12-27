@@ -26,6 +26,11 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Building the Python module
+
+* Installing from source needs 2.2 GB of memory instead of 4.8 GB: the module is compiled in seven parts. Several are compiled at once where
+  there is 3 GB of memory for each; the environment variable `PERSEUS_BUILD_JOBS` sets the number.
+
 ### Čech and alpha: thin simplices and extreme coordinates
 
 * Correct barcodes on lattices whose step is not a binary fraction, rotated lattices, nearly coincident points and extents far from 1, where
