@@ -32,6 +32,12 @@
   distances, 4 s instead of more than 12 s for 3,000 points on a torus (F_2). Results are the same, representatives included
   (`docs/TECHNIQUES.md` §4.18).
 
+### Rips H2 with long bars or many classes
+
+* Up to 80 times faster than 6.1.0 where a few columns dominate: 0.07 s instead of 5.6 s for 400 points on a sphere, 0.05 s instead of
+  1.1 s for 100 points with random distances (F_2), and 0.11 s and 0.13 s instead of 6.2 s and 2.4 s with proof over Q. Long columns are reduced on a table of their
+  cocycle (`docs/TECHNIQUES.md` §4.19). Bars, pairs and bad primes are the same; a cocycle may be another representative of its class.
+
 ### Čech and alpha: thin simplices and extreme coordinates
 
 * Correct barcodes on lattices whose step is not a binary fraction, rotated lattices, nearly coincident points and extents far from 1, where

@@ -12,6 +12,7 @@
 #include <cstring>
 #include "ring.hpp"
 #include "h1_classes.hpp"
+#include "cocycle_table.hpp"
 #include "types.hpp"
 #include "io.hpp"
 #include <vector>
@@ -58,6 +59,9 @@ public:
     bool keep_zero_length = false;           // only bars computed explicitly; apparent/cone pairs are never seen
     bool use_h1_engine = true;
     size_t h1_limit = (size_t)3 << 30;    // H1 engine: bytes of bitsets, beyond which it uses lists (h1_classes.hpp)
+    size_t table_limit = (size_t)2 << 30; // degree 2: bytes for the cocycle table of a long column (cocycle_table.hpp); 0: never
+    double table_after = 0.005;            // the column moves to the table once it has cost this multiple of a sweep
+    double table_keep = 0.5;              // its cochain stays a table where a list would take more than this share of the table's memory
 
     RipsBackend(const RipsInput& R, int maxdim) : dmax(maxdim) {
         N = R.n; WORDS = std::max(1, (N + 63) / 64);
@@ -190,20 +194,21 @@ public:
         std::vector<W> G(dmax >= 2 && !SP ? (size_t)N * WORDS : 0, 0), L(WORDS);
         for (size_t r = 0; r < NE && dmax >= 2 && !SP; ++r) {
             int a = EA[r], b = EB[r];
-            bool any = false;
-            for (int t = 0; t < WORDS; ++t) { L[t] = G[(size_t)a * WORDS + t] & G[(size_t)b * WORDS + t]; any |= L[t] != 0; }
+            const W* x = &G[(size_t)a * WORDS]; const W* y = &G[(size_t)b * WORDS]; for (int t = 0; t < WORDS; ++t) L[t] = x[t] & y[t];
+            int t0 = 0, t1 = WORDS; while (t1 > 0 && !L[t1 - 1]) --t1;
+            while (t0 < t1 && !L[t0]) ++t0;                       // the link lies in the words [t0, t1)
             int apex = -1;
-            if (any) for (int t = 0; t < WORDS && apex < 0; ++t) {
+            for (int t = t0; t < t1 && apex < 0; ++t) {
                 W bb = L[t];
                 while (bb && apex < 0) {
                     int bp = __builtin_ctzll(bb); bb &= bb - 1; int v = t * 64 + bp; bool ok = true;
-                    for (int s2 = 0; s2 < WORDS && ok; ++s2) { W rest = L[s2]; if (s2 == t) rest &= ~(W(1) << bp); ok = (rest & ~G[(size_t)v * WORDS + s2]) == 0; }
+                    for (int s2 = t0; s2 < t1 && ok; ++s2) { W rest = L[s2]; if (s2 == t) rest &= ~(W(1) << bp); ok = (rest & ~G[(size_t)v * WORDS + s2]) == 0; }
                     if (ok) apex = v;
                 }
             }
             APEX[r] = apex;
             if (apex >= 0) ++ncone;
-            else { double q = 0, u = 1; for (int t = 0; t < WORDS; ++t) q += __builtin_popcountll(L[t]); for (int i = 0; i < dmax - 1; ++i) u *= std::max(0.0, q - i) / (i + 1); listing += u; }
+            else { double q = 0, u = 1; for (int t = t0; t < t1; ++t) q += __builtin_popcountll(L[t]); links += q; for (int i = 0; i < dmax - 1; ++i) u *= std::max(0.0, q - i) / (i + 1); listing += u; }
             G[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63);
         }
         // H0 by union-find (ring independent); cone-level edges never merge components
@@ -442,6 +447,7 @@ private:
     int N = 0, WORDS = 1, dmax = 1;
     size_t NE = 0;
     long long ncone = 0;
+    double links = 0;                        // common earlier neighbours, added up over the levels that are not cones
     std::vector<idx_t> BIN;
     std::vector<int32_t> RANK, EA, EB, APEX;
     std::vector<int32_t> SQ; int STR = 0;    // dmax >= 2: the ranks as a full matrix, FAR for a non-edge and on the diagonal, rows of STR
@@ -560,6 +566,7 @@ private:
         if (!used) { demand.reset(); return false; }
         S.vertex_birth = VB; S.threshold = std::numeric_limits<double>::infinity();
         RipsBackend next(S, dmax); next.keep_zero_length = keep_zero_length; next.use_h1_engine = use_h1_engine; next.pairs = pairs;
+        next.h1_limit = h1_limit; next.table_limit = table_limit; next.table_after = table_after; next.table_keep = table_keep;
         // the object is never const itself: every caller builds it, and other threads only see it after the first run
         RipsBackend& self = const_cast<RipsBackend&>(*this); self = std::move(next);
         if (pairs) { *pairs = RipsPairs(); self.start_pairs(*pairs); }
@@ -721,6 +728,114 @@ private:
         }
         c.swap(d); verts.swap(w);
     }
+    // ---- degree 2: a long column by a table ---------------------------------------------------------------------------
+    template <class R> size_t row_bytes() const { return (size_t)WORDS * (std::is_same<R, GF2>::value ? 8 : 64); }
+    // operations (roughly nanoseconds) of a sweep from level r on
+    template <class R> double sweep_cost(size_t r) const {
+        const double w = row_bytes<R>() / 32.0;
+        return 3000 + (double)(NE - r) * (25 + 2 * w) + (double)(NE - r) / (double)NE * links * (15 + 3 * w);
+    }
+    // Continues the reduction of a column from level r0 on, later than the column's own: the chain (wv, wverts) has a coboundary that
+    // vanishes before r0. Its cells of level r0 are dropped: cells of later levels than its own may be added to a column at
+    // will, and the table chooses them anew. Returns 1 with the pivot in piv, 0 if there is none, -1 if a value does not fit the
+    // table (then nothing has changed). With a pivot the reduced chain is left
+    // in wv, or in 'tables' when the table is smaller; with 'list' always in wv, and without a pivot too.
+    struct NoTable {};
+    template <class R> struct Tables {
+        typedef std::unique_ptr<typename std::conditional<HasTable<R>::value, CocycleTable<R>, NoTable>::type> Ptr; Ptr spare;       // memory for the next sweep
+        std::unordered_map<int, std::pair<Ptr, int32_t>> of; size_t bytes = 0;   // column -> table, last level
+        std::vector<W> G; std::vector<int8_t> B; int32_t upto = 0;
+        std::unordered_map<int, std::vector<std::array<int32_t, 3>>> cells; size_t decoded = 0; };                          // the neighbours by edges before 'upto', as bits and (not for F_2) as bytes; vertices of the cells of chains
+    // the triangles of a cochain kept as a table: g(sorted vertices, coefficient), until g returns false
+    template <class R, class F> bool each_cell(const R& ring, const CocycleTable<R>& f, int32_t last, F&& g) const {
+        bool go = true;
+        for (int32_t r = 0; r <= last && go; ++r) {
+            const int a = std::min(EA[r], EB[r]), b = std::max(EA[r], EB[r]);
+            f.row(r, a, b, [&](int x, int c) {
+                int32_t v[3] = {std::min(a, x), x < a ? a : std::min(b, x), std::max(b, x)};
+                const typename R::T t = ring.from_int(x > a && x < b ? -c : c); if (go && !ring.is_zero(t)) go = g(v, t);
+            });
+        }
+        return go;
+    }
+    template <class R, class F> bool each_cell(const R& ring, const Tables<R>& tables, int column, F&& g) const { const auto it = tables.of.find(column); return it == tables.of.end() || each_cell(ring, *it->second.first, it->second.second, g); }
+
+    template <class R, class Pivots, class Cols, class Chains>
+    int sweep(const R& ring, std::vector<std::pair<idx_t, typename R::T>>& wv, std::vector<int32_t>& wverts, int32_t r0, const Pivots& pivot_of, const Cols& cols, const Chains& V, Tables<R>& tables, int column, Ent<typename R::T>& pivot, long long& additions, bool list) const {
+        typedef typename R::T T; typedef Ent<T> E; E piv = pivot;
+        if (!tables.spare) tables.spare.reset(new CocycleTable<R>(ring, NE, WORDS, SQ.data(), STR)); else tables.spare->clear();
+        CocycleTable<R>& f = *tables.spare; if (!f.ok()) return -1;
+        for (size_t i = 0; i < wv.size(); ++i) { const int32_t* v = &wverts[3 * i]; if ((int32_t)level_of(v, 3) < r0 && !f.add(v[0], v[1], v[2], SQ[(size_t)v[0] * STR + v[1]], SQ[(size_t)v[0] * STR + v[2]], SQ[(size_t)v[1] * STR + v[2]], wv[i].second)) return -1; }
+        constexpr bool BYTES = !std::is_same<R, GF2>::value; const size_t LINE = (size_t)WORDS * 64;
+        std::vector<W>& G = tables.G; std::vector<int8_t>& B = tables.B; std::vector<W> L(WORDS); int32_t& upto = tables.upto;
+        if (G.empty()) { G.assign((size_t)N * WORDS, 0); if (BYTES) B.assign(N * LINE, 0); }
+        auto flip = [&](size_t r) {                                    // the edge r comes in, or goes out again
+            const int a = EA[r], b = EB[r]; G[(size_t)a * WORDS + (b >> 6)] ^= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] ^= W(1) << (a & 63);
+            if (BYTES) { B[a * LINE + b] ^= -1; B[b * LINE + a] ^= -1; }
+        };
+        while (upto > r0) flip((size_t)--upto);
+        while (upto < r0) flip((size_t)upto++);
+        bool found = false; int32_t last = (int32_t)NE - 1; double ops = 0; const double w = row_bytes<R>() / 32.0;
+        std::priority_queue<E, std::vector<E>, HeapCmp<T>> h;
+        for (int32_t r = r0; r < (int32_t)NE && !found; ++r) {
+            const int a = std::min(EA[r], EB[r]), b = std::max(EA[r], EB[r]); const W* Ga = &G[(size_t)a * WORDS]; const W* Gb = &G[(size_t)b * WORDS];
+            for (int t = 0; t < WORDS; ++t) L[t] = Ga[t] & Gb[t];
+            ops += 25 + 2 * w;
+            if (APEX[r] >= 0) { if (!f.cone(a, b, APEX[r], L.data())) return -1; }
+            else {
+                bool fits; if (!f.link(a, b, L.data(), G.data(), B.data(), fits)) return -1;
+                { double q = 0; for (int t = 0; t < WORDS; ++t) q += __builtin_popcountll(L[t]); ops += q * (15 + 3 * w); }
+                while (!fits) {                                        // the elimination, on the rows of this level
+                    h = std::priority_queue<E, std::vector<E>, HeapCmp<T>>(); size_t hits = 0;
+                    f.misfits(a, b, L.data(), G.data(), [&](int x, int y, int c) {      // x < y, a < b
+                            int32_t v[4] = {a, b, x, y}; bool odd = false; for (int i = 1; i < 4; ++i) for (int q = i; q > 0 && v[q] < v[q - 1]; --q) { std::swap(v[q], v[q - 1]); odd = !odd; }
+                            const T t = ring.from_int(odd ? -c : c); if (!ring.is_zero(t)) { h.push({(uint64_t)r * 2 + 1, comb(v, 4), t}); ++hits; }
+                        });
+                    fits = true;
+                    while (true) {
+                        bool some = false;
+                        while (!h.empty()) { E t = h.top(); h.pop(); while (!h.empty() && h.top().idx == t.idx) { t.c = ring.add(t.c, h.top().c); h.pop(); } if (!ring.is_zero(t.c)) { piv = t; some = true; break; } }
+                        if (!some) break;
+                        const auto it = pivot_of.find(piv.idx);
+                        if (it != pivot_of.end()) {                    // add a younger column: the table changes at earlier levels
+                            const int i = it->second.first; const T factor = ring.neg(ring.mul(piv.c, it->second.second)); ++additions;
+                            auto plus = [&](const int32_t* v, const T& c) {
+                                const int32_t e = SQ[(size_t)v[0] * STR + v[1]], g = SQ[(size_t)v[0] * STR + v[2]], q = SQ[(size_t)v[1] * STR + v[2]]; if (e < r && g < r && q < r) return f.add(v[0], v[1], v[2], e, g, q, c);
+                                const int x = v[0] != a && v[0] != b ? v[0] : v[1] != a && v[1] != b ? v[1] : v[2]; f.changed(); return f.shift(x, x > a && x < b ? ring.neg(c) : c);
+                            };
+                            int32_t u[4]; decode(cols[i].idx, 3, u); if (!plus(u, factor)) return -1;
+                            const auto vt = V.find(i); if (vt != V.end()) { 
+                                const auto& chain = vt->second; auto& cells = tables.cells[i];
+                                if (cells.empty() && (tables.decoded + chain.size()) * sizeof(cells[0]) <= table_limit / 8) { tables.decoded += chain.size(); cells.resize(chain.size()); for (size_t q = 0; q < chain.size(); ++q) decode(chain[q].first, 3, cells[q].data()); }
+                                for (size_t q = 0; q < chain.size(); ++q) { const int32_t* v = u; if (cells.empty()) decode(chain[q].first, 3, u); else v = cells[q].data(); if (!plus(v, ring.mul(factor, chain[q].second))) return -1; }
+                                ops += 10.0 * (double)chain.size(); }
+                            else if (!each_cell(ring, tables, i, [&](const int32_t* v, const T& c) { return comb(v, 3) == cols[i].idx || plus(v, ring.mul(factor, c)); })) return -1;
+                            fits = false; break;
+                        }
+                        int32_t tv[32], fv[32]; int dp; decode(piv.idx, 4, tv);
+                        if (apparent_upper(tv, 4, (uint32_t)r, piv.idx, fv, dp)) {
+                            const T c = ring.neg((dp & 1) ? ring.neg(piv.c) : piv.c); const int x = fv[0] != a && fv[0] != b ? fv[0] : fv[1] != a && fv[1] != b ? fv[1] : fv[2];
+                            f.changed(); if (!f.shift(x, x > a && x < b ? ring.neg(c) : c)) return -1;
+                            const size_t before = h.size(); h.push(piv); push_cobd(ring, fv, 3, (uint32_t)r, c, r, r + 1, h); hits += h.size() - before; continue;
+                        }
+                        found = true; last = r; break;
+                    }
+                    ops += 45.0 * (double)hits;
+                    if (found) break;
+                }
+            }
+            if (!f.store(r, a, b, L.data())) return -1;
+            flip((size_t)r); upto = r + 1; if (ops > 1e6) { spend(ops); ops = 0; }
+        }
+        spend(ops); pivot = piv;
+        if (!found && !list) return 0;
+        wv.clear(); wverts.clear();
+        const size_t bytes = NE * row_bytes<R>();
+        if (!list && (double)(f.cells() * sizeof(wv[0])) > table_keep * (double)bytes && tables.bytes + bytes <= table_limit) { tables.of[column] = {std::move(tables.spare), last}; tables.bytes += bytes; return 1; }
+        each_cell(ring, f, last, [&](const int32_t* v, const T& t) { wv.push_back({comb(v, 3), t}); if (list) wverts.insert(wverts.end(), v, v + 3); return true; });
+        return found ? 1 : 0;
+    }
+
     template <class R, class Sink>
     void cone_degree(const R& ring, int k, bool top, const Clear& cleared, BRun<Clear>& out, Sink&& sink) const {
         typedef typename R::T T;
@@ -744,7 +859,7 @@ private:
         // entries +-1: every minor is at most (k+2)^(s/2) in absolute value, s <= streamed
         out.note_bound(k, streamed * 0.5 * std::log2((double)k + 2), streamed);
         std::unordered_map<idx_t, std::pair<int, T>> pivot_of;           // pivot cell -> (column, inverse pivot coeff)
-        std::unordered_map<int, std::vector<std::pair<idx_t, T>>> V;
+        std::unordered_map<int, std::vector<std::pair<idx_t, T>>> V; Tables<R> tables;      // chains, as lists or as tables
         Clear next_cleared;
         const double INF = std::numeric_limits<double>::infinity();
         for (size_t j = 0; j < cols.size(); ++j) {
@@ -772,9 +887,9 @@ private:
                 const size_t before = h.size(); push_cobd(ring, v, mk, L, fac, lo, hi, h); ++scans; hits += h.size() - before;
             };
             add_cell(cv, cols[j].idx, ONE);
-            E piv; bool found = false;
+            E piv; bool found = false, swept = false, may_sweep = HasTable<R>::value && k == 2 && !SP && NE * row_bytes<R>() <= table_limit; double cost = 0;
             while (true) {
-                found = false; spend(60 + SCAN * scans + HIT * hits); scans = hits = 0;
+                found = false; const double ops = 60 + SCAN * scans + HIT * hits; spend(ops); cost += ops; scans = hits = 0;
                 while (!h.empty()) {
                     E t = h.top(); h.pop();
                     T c = t.c;
@@ -788,6 +903,11 @@ private:
                     for (size_t i = 0; i < wv.size(); ++i) { const int32_t* v = &wverts[i * mk]; push_cobd(ring, v, mk, level_of(v, mk), wv[i].second, lo, hi, h); }
                     continue;
                 }
+                if constexpr (HasTable<R>::value) if (may_sweep && (uint32_t)(piv.lk >> 1) > cols[j].lvl && cost > table_after * sweep_cost<R>((size_t)(piv.lk >> 1)) + 2.0 * (double)NE + (tables.G.empty() ? 2.0 * N * row_bytes<R>() : 0)) {
+                    const int e = sweep(ring, wv, wverts, (int32_t)(piv.lk >> 1), pivot_of, cols, V, tables, (int)j, piv, out.additions, !std::is_same<typename std::decay<Sink>::type, NoSink>::value);
+                    if (e >= 0) { swept = true; ++out.sweeps; found = e == 1; break; }
+                    may_sweep = false;                                  // a value that does not fit the table: on with chains
+                }
                 auto it = pivot_of.find(piv.idx);
                 if (it != pivot_of.end()) {
                     int i = it->second.first; T factor = ring.neg(ring.mul(piv.c, it->second.second));
@@ -795,6 +915,7 @@ private:
                     int32_t v[32]; decode(cols[i].idx, mk, v); add_cell(v, cols[i].idx, factor);
                     auto vt = V.find(i);
                     if (vt != V.end()) for (auto& pr : vt->second) { decode(pr.first, mk, v); add_cell(v, pr.first, ring.mul(factor, pr.second)); }
+                    else if constexpr (HasTable<R>::value) each_cell(ring, tables, i, [&](const int32_t* u, const T& c) { const idx_t ci = comb(u, 3); if (ci != cols[i].idx) add_cell(u, ci, ring.mul(factor, c)); return true; });
                     continue;
                 }
                 uint32_t pl = (uint32_t)(piv.lk >> 1); int flag = (int)(piv.lk & 1);
@@ -823,7 +944,7 @@ private:
                 pivot_of[piv.idx] = {(int)j, ring.inv(piv.c)};
                 if (!top) next_cleared.push_back(piv.idx);
                 if (pairs) pairs->finite[k][cols[j].idx] = piv.idx;
-                merge_chain(ring, mk, wv, wverts, order);
+                if (!swept || !std::is_same<typename std::decay<Sink>::type, NoSink>::value) merge_chain(ring, mk, wv, wverts, order);
                 if (dd > bd) sink.chain(k, cols[j].idx, (int)(piv.lk >> 1), wv, wverts);
                 std::vector<std::pair<idx_t, T>> mv;                   // the chain without cols[j] itself
                 for (auto& e : wv) if (e.first != cols[j].idx) mv.push_back(e);
