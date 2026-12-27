@@ -29,7 +29,7 @@ make test-chain      # chain complexes over Z, simplicial sets, magnitude homolo
 make test-pcgroup    # finite groups: integral homology and mod-p cohomology rings (pc groups and the Sylow route)
 make test-cech       # Čech / alpha in R^3 and R^d against a brute-force Čech complex, degenerate inputs included
 make examples        # runs every example in examples/ (the Python ones need the module)
-cd python && pip install --no-build-isolation .   # Python module `perseus` (needs pybind11, numpy)
+cd python && pip install --no-build-isolation .   # Python module `perseus` (needs pybind11, numpy, 2.5 GB of memory; PERSEUS_BUILD_JOBS=1 if it runs out)
 ```
 
 ## Quick start
