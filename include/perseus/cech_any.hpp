@@ -206,6 +206,7 @@ inline Choice after_long_column(const std::vector<double>& x, int d, int maxdim,
     return explicit_certified(x, d, maxdim, scale, opt, birth);
 }
 
+// x: normalised (cech3::normalise) for extents far from 1; the thresholds in a Choice are in units of scale.unit
 inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scale, const ChooseOptions& opt) {
     const std::string& e = opt.engine;
     if (e != "auto" && e != "plane" && e != "edges" && e != "delaunay" && e != "lazy" && e != "explicit") throw std::runtime_error("cech engine: auto, plane, edges, delaunay, lazy or explicit");
@@ -214,7 +215,7 @@ inline Choice choose(const std::vector<double>& x, int d, int maxdim, Scale scal
     if (e == "lazy" && maxdim > 3) throw std::invalid_argument("--engine lazy: degrees up to 3");
     if (e == "explicit") return explicit_certified(x, d, maxdim, scale, opt);
     const int n = (int)(x.size() / std::max(1, d));
-    const auto value = [scale](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
+    const auto value = [scale](double r2) { return scale.value(r2); };
     if (e == "plane" && d != 2) throw std::invalid_argument("--engine plane: points in the plane only");
     if (d == 2 && (e == "auto" || e == "plane")) {
         Choice ch; ch.engine = "plane"; ch.reason = "duality"; ch.plane.reset(new cech_plane::Backend(x, maxdim, value, opt.cycles)); ch.expander = ch.plane->expander();

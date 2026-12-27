@@ -26,6 +26,13 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Čech and alpha: thin simplices and extreme coordinates
+
+* Correct barcodes on lattices whose step is not a binary fraction, rotated lattices, nearly coincident points and extents far from 1, where
+  approximate radii or pruning tests could be wrong for nearly flat simplices (`docs/TECHNIQUES.md` §4.17). `tests/t_cech_robust.cpp`
+  compares all engines with a brute-force Čech complex on such inputs.
+* `--engine lazy` with `--maxdim 0` no longer reports every point as a separate component.
+
 ### Faster Čech in high dimension from H2 up
 
 * The critical simplices are found by a vectorised enumeration over the distance matrix, on all cores (`include/perseus/cech_dense.hpp`,

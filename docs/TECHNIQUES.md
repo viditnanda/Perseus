@@ -294,6 +294,16 @@ It is one thread's work per edge, so it uses all cores. A guess of the numbers o
 
 The bound and the Cayley–Menger algebra are classical, and enumerating simplices from their longest edge is common in Rips codes; we do not know of this combination for Čech complexes.
 
+**4.17 Thin simplices and rounding errors.** The predicates of the Čech engines are exact; around them are filters and approximate radii in floating point, and each of these needs an error bound that survives a thin simplex, whose Gram determinant is mostly rounding. The rules:
+
+* *Extent.* The points are first divided by a power of two, so that their extent is about 1 (`cech3::normalise`, exact), since some engines multiply up to a dozen coordinates or work in single precision. Coordinates below 2^-75 of the extent are rounded to multiples of about 2^-128 of it, as the expansions would underflow otherwise; no radius moves by more than about 1e-37 of the extent.
+* *Order.* Approximate squared radii are good to 5e-10, or come from the exact value; two of them within 1.5e-9 are compared exactly. In R^3 the figures are 1e-12 and 1e-11: a tetrahedron or triangle with det² below 1e-4 of its Hadamard bound gets its radius from the exact quotient.
+* *Pruning.* Whether a point can extend a simplex to a critical one is decided from |y_⊥|, its distance from the flat of the simplex, a difference that is all rounding for a point near the flat. The tests take the end of the error interval, proportional to the condition of the Gram matrix, that keeps the simplex. Centres are stored relative to a vertex.
+* *Dense enumeration.* The inverse Cayley–Menger matrix of a face has errors of about the square of its size; an extension thinner than that allows goes to the exact predicates, and so do edges whose squared length is below 1e-30.
+* *Threshold.* Cells slightly beyond a threshold are enumerated and then cut in the exact order, so that a kept cell keeps its faces.
+
+`tests/t_cech_robust.cpp` compares every engine with a brute-force Čech complex on lattices, exact and up to rounding, cospherical, flat, nearly flat and nearly coincident points, and extents from 2^-460 to 2^460. The constants above were chosen by error estimates, not proved to be sufficient in every case.
+
 ## 5. Chain complexes over Z, simplicial sets, magnitude homology, Laurent coefficients, finite groups
 
 **5.1 Filtered based chain complexes over Z (`chain.hpp`).** Cells with integer boundary coefficients and births. Validation checks that faces are earlier cells of one dimension less, born no later, and that d∘d = 0 exactly (128-bit accumulation, bigints when that overflows).

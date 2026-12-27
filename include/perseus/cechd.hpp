@@ -380,7 +380,7 @@ public:
         prepare(pts); lzMax = maxdim;
         if (n == 0) return maxdim;
         auto T0 = now(); neighbours(); auto T1 = now(); st.t_neighbors = secs(T0, T1);
-        enumerate(maxdim); auto T2 = now(); st.t_enumerate = secs(T1, T2);
+        enumerate(std::max(1, maxdim)); auto T2 = now(); st.t_enumerate = secs(T1, T2);      // H_0 needs the edges
         order(); st.t_order = secs(T2, now());
         return maxdim;
     }
@@ -397,7 +397,7 @@ public:
         const double* savedM = Orth<FD>::dist_matrix(); int savedN = Orth<FD>::dist_n();
         if (!DM.empty()) { Orth<FD>::dist_matrix() = DM.data(); Orth<FD>::dist_n() = n; }
         struct Restore { detail::Arena* a; const double* M; int N; ~Restore() { detail::arena() = a; Orth<FD>::dist_matrix() = M; Orth<FD>::dist_n() = N; } } restore{saved, savedM, savedN};
-        auto val = [&](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
+        auto val = [&](double r2) { return scale.value(r2); };
         const double INF = std::numeric_limits<double>::infinity();
         BRun<LazyClear> out; out.kmin = kmin;
         kmax = std::min(kmax, lzMax);
@@ -412,7 +412,7 @@ public:
             int comps = n;
             for (const Crit& e : crit[1]) {
                 int a = find(e.v[0]), b = find(e.v[1]);
-                if (a != b) { uf[a] = b; --comps; if (e.val > 0) out.bars[0].push_back({0.0, val(e.val)}); cleared.push_back(detail::mkkey<KV>(e.v, 2).v); }
+                if (a != b) { uf[a] = b; --comps; if (val(e.val) > 0) out.bars[0].push_back({0.0, val(e.val)}); cleared.push_back(detail::mkkey<KV>(e.v, 2).v); }
             }
             for (int i = 0; i < comps; ++i) out.bars[0].push_back({0.0, INF});
             std::sort(out.bars[0].begin(), out.bars[0].end()); std::sort(cleared.begin(), cleared.end());
@@ -454,7 +454,7 @@ public:
                             for (size_t a = 0; a < Vc.size();) { size_t b = a; T s2 = ring.zero(); while (b < Vc.size() && Vc[b].first == Vc[a].first) s2 = ring.add(s2, Vc[b++].second); if (!ring.is_zero(s2)) mv.push_back({Vc[a].first, s2}); a = b; }
                             V.emplace(ci, std::move(mv));
                             nextCleared.push_back(tk.v);
-                            if (gr2 > c.approx) out.bars[k].push_back({bd, dd});
+                            if (dd > bd) out.bars[k].push_back({bd, dd});
                             paired = true; break;
                         }
                         // add a multiple of the earlier column; the group entry cancels against its pivot
@@ -566,6 +566,9 @@ private:
 
     // ---------------------------------------------------------------- exact predicates
     static constexpr double FILTER = 1e-10, FILTER2 = 1e-26;     // relative to the sum of absolute values
+    // Approximate squared radii (radius2, quick, quick_dd) are good to 5e-10, relatively. Two of them that differ by less than
+    // VTOL are compared exactly; EDGE is the slack at the threshold.
+    static constexpr double VTOL = 1.5e-9, EDGE = 4e-9;
     template <class N> int decide(const Orth<N>& O, const N* g, int x) {    // F0 == 0: the perturbation decides
         std::pair<int, N> co[KV + 1]; int nc = 0; co[nc++] = {x, O.det};
         N sumAll = detail::zero<N>();
@@ -723,7 +726,7 @@ private:
     bool radius2(const int* S, int cnt, double& r2) {
         if (cnt == 1) { r2 = 0; return true; }
         ofd.build(X.data(), d, S, cnt - 1);
-        if (!(ofd.det.v > 1e-8 * ofd.det.m)) { Quick Q; if (!quick(S, cnt, Q) && !quick_dd(S, cnt, Q)) return false; r2 = Q.R2; return true; }     // good to 5e-10
+        if (!(ofd.det.v > 1e-5 * ofd.det.m)) { Quick Q; if (!quick(S, cnt, Q) && !quick_dd(S, cnt, Q)) return false; r2 = Q.R2; return true; }     // good to 5e-10
         r2 = ofd.num4().v / (4 * ofd.det.v); return true;
     }
     // interior points of the ball of S: the least-priority one (or -1); first_only: stop at any one
@@ -800,7 +803,7 @@ private:
     // all its cofaces. The decision is a filter: it only ever discards simplices that cannot extend.
     // frame of the current simplex of each size in the clique search: centre and radius of its circumball,
     // the span of its edge vectors, and s_low = max over interior points y of |pow(y)| / (2 |y_perp|)
-    struct Frame { bool ok = false; int k = 0; double R2 = 0, smax = 0, slow = 0, det = 0; double adj[KV - 1][KV - 1]; std::vector<double> c, u; };
+    struct Frame { bool ok = false; int k = 0, v0 = 0; double R2 = 0, smax = 0, slow = 0, det = 0, rel = 0; double adj[KV - 1][KV - 1]; std::vector<double> c, u; };     // c: relative to the point v0
     Frame fr[KV + 1];
     bool admissible(const int* s, int cnt) {
         Frame& F = fr[cnt]; F.ok = false;
@@ -809,15 +812,19 @@ private:
         Orth<FD>& O = ofd; O.build(X.data(), d, s, cnt - 1);
         const int k = cnt - 1;
         if (!(O.det.v > 1e-8 * O.det.m)) return true;            // too flat to judge: keep
+        // R2, pw and |y_perp|^2 below come out of a linear system of condition about det.m / det.v; their errors are at most
+        // rel (R2 + |y - c'|^2). y_perp is small for a point near the flat of σ, and then mostly error: every test takes the
+        // end of the interval that favours the simplex.
+        const double rel = 1e-14 * O.det.m / O.det.v;
         double mu[KV] = {};
         for (int j = 0; j < k; ++j) { double z = 0; for (int l = 0; l < k; ++l) z += O.adj[j][l].v * O.G[l][l].v; mu[j] = z / (2 * O.det.v); }
         const double* A = P(s[0]);
         cbuf.assign(d, 0.0);
-        for (int c = 0; c < d; ++c) { double z = A[c]; for (int j = 0; j < k; ++j) z += mu[j] * O.u[(size_t)j * d + c].v; cbuf[c] = z; }
-        double R2 = 0; for (int c = 0; c < d; ++c) { double z = A[c] - cbuf[c]; R2 += z * z; }
+        for (int c = 0; c < d; ++c) { double z = 0; for (int j = 0; j < k; ++j) z += mu[j] * O.u[(size_t)j * d + c].v; cbuf[c] = z; }      // relative to A: σ may be tiny
+        double R2 = 0; for (int c = 0; c < d; ++c) R2 += cbuf[c] * cbuf[c];
         double T2 = thr * thr;
-        if (R2 > T2 * (1 + 1e-9)) return false;
-        const double smax = std::sqrt(std::max(0.0, T2 - R2));
+        if (R2 * (1 - rel) > T2 * (1 + EDGE)) return false;
+        const double smax = std::sqrt(std::max(0.0, T2 * (1 + EDGE) - R2) + rel * R2);
         const double lim = 4 * R2 * (1 + 1e-6);
         const double tol = 1e-9 * (R2 + T2); double slow = 0;
         double yc[64]; std::vector<double> ybig; double* yv = d <= 64 ? yc : (ybig.resize(d), ybig.data());
@@ -825,19 +832,19 @@ private:
             int y = nbIdx[p]; bool mine = false; for (int i = 0; i < cnt; ++i) if (s[i] == y) mine = true;
             if (mine) continue;
             const double* Y = P(y); double q2 = 0;
-            for (int c = 0; c < d; ++c) { yv[c] = Y[c] - cbuf[c]; q2 += yv[c] * yv[c]; }
-            double pw = q2 - R2;
-            if (pw >= 0) continue;                               // outside the circumball: not in the lens
+            for (int c = 0; c < d; ++c) { yv[c] = (Y[c] - A[c]) - cbuf[c]; q2 += yv[c] * yv[c]; }
+            const double err = rel * (R2 + q2), pw = q2 - R2 + err;
+            if (pw >= 0) continue;                               // not clearly inside the circumball: not in the lens
             // |y_perp|^2 = |y - c'|^2 - |projection onto span(u)|^2, via the Gram system
             double g[KV] = {}, proj = 0;
             for (int j = 0; j < k; ++j) { double z = 0; for (int c = 0; c < d; ++c) z += O.u[(size_t)j * d + c].v * yv[c]; g[j] = z; }
             for (int j = 0; j < k; ++j) for (int l = 0; l < k; ++l) proj += g[j] * O.adj[j][l].v * g[l];
             proj /= O.det.v;
-            double perp = std::sqrt(std::max(0.0, q2 - proj));
+            const double perp = std::sqrt(std::max(0.0, q2 - proj) + err);
             if (pw + 2 * smax * perp < -tol) return false;
             if (perp > 0) slow = std::max(slow, -pw / (2 * perp)); else slow = std::numeric_limits<double>::infinity();
         }
-        F.ok = true; F.k = k; F.R2 = R2; F.smax = smax; F.slow = slow; F.det = O.det.v; F.c = cbuf;
+        F.ok = true; F.k = k; F.R2 = R2; F.smax = smax; F.slow = slow; F.rel = rel; F.v0 = s[0]; F.det = O.det.v; F.c = cbuf;
         F.u.resize((size_t)k * d); for (size_t i = 0; i < F.u.size(); ++i) F.u[i] = O.u[i].v;
         for (int j = 0; j < k; ++j) for (int l = 0; l < k; ++l) F.adj[j][l] = O.adj[j][l].v;
         return true;
@@ -846,20 +853,18 @@ private:
     // circumball of σ, offset s_w >= s_low and R^2 = R'^2 + s_w^2 <= t^2 (floating point, with slack)
     bool may_be_critical(int cnt, int w) {
         const Frame& F = fr[cnt]; if (!F.ok) return true;
-        const double* A = P(w); double q2 = 0, g[KV] = {};
+        const double* A = P(w); const double* V = P(F.v0); double q2 = 0, g[KV] = {};
         double yc[64]; std::vector<double> ybig; double* yv = d <= 64 ? yc : (ybig.resize(d), ybig.data());
-        for (int c = 0; c < d; ++c) { yv[c] = A[c] - F.c[c]; q2 += yv[c] * yv[c]; }
-        const double pw = q2 - F.R2, tol = 1e-7 * (F.R2 + q2);
+        for (int c = 0; c < d; ++c) { yv[c] = (A[c] - V[c]) - F.c[c]; q2 += yv[c] * yv[c]; }
+        const double pw = q2 - F.R2, tol = std::max(1e-7, F.rel) * (F.R2 + q2), err = F.rel * (F.R2 + q2);
         if (pw < -tol) return false;                               // inside: its barycentric coordinate is <= 0
         double proj = 0;
         for (int j = 0; j < F.k; ++j) { double z = 0; for (int c = 0; c < d; ++c) z += F.u[(size_t)j * d + c] * yv[c]; g[j] = z; }
         for (int j = 0; j < F.k; ++j) for (int l = 0; l < F.k; ++l) proj += g[j] * F.adj[j][l] * g[l];
         proj /= F.det;
-        const double perp = std::sqrt(std::max(0.0, q2 - proj));
-        if (perp <= 0) return true;
-        const double sw = pw / (2 * perp);
-        if (sw < F.slow * (1 - 1e-7) - 1e-12 * std::sqrt(F.R2)) return false;
-        if (sw > F.smax * (1 + 1e-7) + 1e-12 * std::sqrt(F.R2)) return false;
+        const double perp2 = std::max(0.0, q2 - proj), slack = 1e-12 * std::sqrt(F.R2);
+        if (perp2 > err && std::max(0.0, pw + err) / (2 * std::sqrt(perp2 - err)) < F.slow * (1 - 1e-7) - slack) return false;    // s_w at most
+        if (pw > err && (pw - err) / (2 * std::sqrt(perp2 + err)) > F.smax * (1 + 1e-7) + slack) return false;                     // s_w at least
         return true;
     }
 
@@ -881,7 +886,7 @@ private:
         if (cnt == 3) {
             const double A = sqd(s[1], s[2]), B = sqd(s[0], s[2]), C = sqd(s[0], s[1]);
             const double den = 2 * (A * B + B * C + C * A) - A * A - B * B - C * C;
-            if (den > 1e-8 * (A + B + C) * (A + B + C)) return A * B * C / den;
+            if (den > 1e-5 * (A + B + C) * (A + B + C)) return A * B * C / den;
         }
         double r2; if (radius2(s, cnt, r2)) return r2;
         detail::Scope sc; Orth<EX> O; O.build(X.data(), d, s, cnt - 1);
@@ -890,7 +895,7 @@ private:
     void consider(const int* s, int cnt) {
         st.candidates[cnt - 1]++;
         if (cnt >= 3 && !self_supported(s, cnt)) return;
-        if (std::isfinite(thr) && approx_r2(s, cnt) > thr * thr) return;
+        if (std::isfinite(thr) && approx_r2(s, cnt) > thr * thr * (1 + EDGE)) return;
         std::vector<int>& H = hint[cnt];
         int y = interior(s, cnt, true, &H);
         if (y >= 0) {
@@ -926,7 +931,7 @@ private:
         for (int i = 0; i < n; ++i) { Crit c; c.cnt = 1; c.v[0] = i; crit[0].push_back(c); }
         if (topdim >= 1 && use_dense(topdim)) {                     // all sets of points, vectorised (cech_dense.hpp)
             cech_dense::Enumerator E(X.data(), n, d, threads);
-            for (int k = 1; k <= topdim; ++k) for (const cech_dense::Cell& e : E.run(k, thr * thr)) {
+            for (int k = 1; k <= topdim; ++k) for (const cech_dense::Cell& e : E.run(k, thr * thr * (1 + EDGE))) {
                 if (!e.sure) { consider(e.v.data(), k + 1); continue; }
                 Crit c; c.cnt = k + 1; std::copy(e.v.begin(), e.v.begin() + k + 1, c.v); crit[k].push_back(c);
             }
@@ -1021,7 +1026,7 @@ private:
         std::sort(all.begin(), all.end(), [&](const std::pair<int, int>& x, const std::pair<int, int>& y) { return A(x).approx < A(y).approx; });
         for (size_t i = 0; i < all.size();) {
             size_t j = i + 1;
-            while (j < all.size() && A(all[j]).approx <= A(all[j - 1]).approx * (1 + 1e-9) + 1e-300) ++j;
+            while (j < all.size() && A(all[j]).approx <= A(all[j - 1]).approx * (1 + VTOL) + 1e-300) ++j;
             if (j - i == 1) { double v = A(all[i]).approx; if (i > 0) v = std::max(v, A(all[i - 1]).val); A(all[i]).val = v; i = j; continue; }
             // a run of nearly equal values: exact values (once each), sorted exactly. Cells of equal value keep
             // any order: the barcode, and the validity of the filtered complex (faces have lower dimension),
@@ -1043,9 +1048,12 @@ private:
             }
             i = j;
         }
+        // The values are now nondecreasing in the exact order, so a cut keeps the faces of what it keeps. (The enumeration, which
+        // knows the radii only approximately, took a little more than the threshold.)
+        const double cut = std::isfinite(thr) ? thr * thr * (1 + EDGE / 2) : std::numeric_limits<double>::infinity();
         std::vector<Crit> sorted[KV];
-        for (auto& p : all) sorted[p.first].push_back(A(p));
-        for (int k = 1; k < KV; ++k) crit[k].swap(sorted[k]);
+        for (auto& p : all) if (A(p).val <= cut) sorted[p.first].push_back(A(p));
+        for (int k = 1; k < KV; ++k) { crit[k].swap(sorted[k]); st.critical[k] = crit[k].size(); }
         for (int k = 0; k < KV; ++k) {
             critId[k].reserve(crit[k].size() * 2);
             for (size_t i = 0; i < crit[k].size(); ++i) critId[k][detail::mkkey<KV>(crit[k][i].v, crit[k][i].cnt)] = (int)i;
@@ -1065,7 +1073,7 @@ private:
         bool before(const HE& a, const HE& b) const {
             if (a.sup == b.sup) return a.simp.v < b.simp.v;
             const double sc = std::max(std::fabs(a.key), std::fabs(b.key));
-            if (std::fabs(a.key - b.key) > 1e-10 * sc) return a.key < b.key;
+            if (std::fabs(a.key - b.key) > VTOL * sc) return a.key < b.key;
             int c = B->cmp_balls(a.sup.v.data(), a.supCnt, b.sup.v.data(), b.supCnt);
             return c < 0;
         }
@@ -1333,7 +1341,7 @@ public:
 private:
     int topDim = 0; Scale sc_ = Scale::Radius;
     FilteredComplex assemble(int topdim, Scale scale, double below = -1) {   // below >= 0: the cells up to this radius
-        auto val = [&](double r2) { return scale == Scale::Squared ? r2 : scale == Scale::Radius ? std::sqrt(r2) : 2 * std::sqrt(r2); };
+        auto val = [&](double r2) { return scale.value(r2); };
         FilteredComplex C;
         std::vector<std::pair<int32_t, int64_t>> bd;
         std::vector<int32_t> cell[KV];

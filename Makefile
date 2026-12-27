@@ -41,7 +41,7 @@ test-chain: tests/t_chain.cpp tests/t_magnitude.cpp tests/t_laurent.cpp tests/t_
 
 # Cech / alpha filtrations in R^3 against a brute-force Cech complex over F_2, F_3 and Q (generic, lattice,
 # cospherical, coplanar, collinear and duplicated inputs), d o d = 0 over Z, invariances
-test-cech: tests/t_cech_plane.cpp tests/t_cech_dense.cpp tests/t_cech_h1.cpp tests/t_cech3.cpp tests/t_cechd.cpp $(HDR)
+test-cech: tests/t_cech_robust.cpp tests/t_cech_plane.cpp tests/t_cech_dense.cpp tests/t_cech_h1.cpp tests/t_cech3.cpp tests/t_cechd.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -Wall -Wno-psabi -pthread $(INC) tests/t_cech_h1.cpp -o t_cech_h1
 	./t_cech_h1 200
 	$(CXX) -std=c++17 -O2 -Wall -Wno-psabi -pthread $(INC) tests/t_cech_plane.cpp -o t_cech_plane
@@ -52,6 +52,8 @@ test-cech: tests/t_cech_plane.cpp tests/t_cech_dense.cpp tests/t_cech_h1.cpp tes
 	./t_cech3 60
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_cechd.cpp -o t_cechd
 	./t_cechd 6
+	$(CXX) -std=c++17 -O2 -Wall -Wno-psabi -pthread $(INC) tests/t_cech_robust.cpp -o t_cech_robust
+	./t_cech_robust 1200
 
 test-rips-components: tests/t_rips_components.cpp tests/t_collapse_demand.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -pthread $(INC) $< -o t_rips_components
@@ -79,4 +81,4 @@ examples: perseus
 	PERSEUS=$(CURDIR)/perseus sh examples/run_all.sh
 
 clean:
-	rm -f perseus t_cech3 t_rips_components t_collapse_demand t_cubical_morse t_bitcol t_cubical_planar t_chain t_magnitude t_laurent t_exact t_howell t_pcgroup
+	rm -f perseus t_cech_robust t_cech3 t_rips_components t_collapse_demand t_cubical_morse t_bitcol t_cubical_planar t_chain t_magnitude t_laurent t_exact t_howell t_pcgroup
