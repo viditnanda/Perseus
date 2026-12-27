@@ -38,6 +38,11 @@
   1.1 s for 100 points with random distances (F_2), and 0.11 s and 0.13 s instead of 6.2 s and 2.4 s with proof over Q. Long columns are reduced on a table of their
   cocycle (`docs/TECHNIQUES.md` §4.19). Bars, pairs and bad primes are the same; a cocycle may be another representative of its class.
 
+### Building the Python module
+
+* Installing from source needs 2.2 GB of memory instead of 4.8 GB: the module is compiled in seven parts. Several are compiled at once where
+  there is 3 GB of memory for each; the environment variable `PERSEUS_BUILD_JOBS` sets the number.
+
 ### Čech and alpha: thin simplices and extreme coordinates
 
 * Correct barcodes on lattices whose step is not a binary fraction, rotated lattices, nearly coincident points and extents far from 1, where

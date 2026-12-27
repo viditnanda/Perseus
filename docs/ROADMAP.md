@@ -8,7 +8,7 @@ Last updated: 25 Nov 2026 (release 6.1 prepared on `release-6.1`).
 
 * **Do not merge, tag, release or upload to PyPI.** Vidit reviews every pull request. Work on a branch and open a pull request against `main`.
 * Commit messages end with the `Co-Authored-By` / `Claude-Session` lines of the session doing the work. Pull-request descriptions end with the "Generated with Claude Code" line and the session link.
-* **The Python build does not notice header changes.** Delete `python/build` before every `pip install`. Install into a private target such as `pip install --no-deps --no-build-isolation --target /tmp/pyX ./python`, never into site-packages, so that parallel sessions do not overwrite each other's modules.
+* **Python builds.** Every `pip install` compiles all files again, as many at a time as there is memory for (`PERSEUS_BUILD_JOBS` overrides). Install into a private target such as `pip install --no-deps --no-build-isolation --target /tmp/pyX ./python`, never into site-packages, so that parallel sessions do not overwrite each other's modules.
 * Every speed claim needs identical output. Compare barcodes, and for Q runs the certificate (bad primes and their intervals), against the previous binary or another engine.
 * State limitations plainly in the pull request: what was not measured, and what was tried and did not help.
 
@@ -196,7 +196,7 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 * **H1 inside runs up to H2 and beyond** still uses the cohomology engine, because the next degree needs its pivots for clearing. The engine of 4.18 finds the same pairs if it visits the triangles of a level in the same order, and is several times faster. On `o3_1024` and `o3_4096` H1 is half of a run up to H3.
 * H1 over Q on random metrics (450 points) takes more than 10 s, against 0.04 s over F_2.
 * **Robustness (27 Dec 2026, branch `cech-robust`, TECHNIQUES 4.17).** Random clouds and exact integer grids do not test the filters. Lattices with a step like 1/7, rotated lattices and points 1e-15 apart do, and they gave wrong barcodes before. After any change to a filter run `t_cech_robust 6000 <seed>` with a few seeds, not only `make test-cech`.
-* Compiling the Python module takes 4.8 GB and 280 s: one translation unit, in which every engine is instantiated for about 15 coefficient types (8,058 functions). It should be split.
+* The Python module is one source file per family of engines (`python/src`, 27 Dec 2026): 2.2 GB of memory to compile the largest, instead of 4.8 GB for all in one. The cost is the number of coefficient types times engines per file. The command-line program is still a single file: 4.1 GB.
 * Not done yet in the edge engine: parallel commits (the reductions, 20–40% of the sweep, run in order), and a version without the n × n matrix for more than 24,000 points.
 * The plane has its own engine now (`cech_plane.hpp`, TECHNIQUES 4.15), faster than GUDHI on every input tried.
 * GCC scalarises 512-bit compiler vectors in a translation unit not compiled for AVX-512, even inside a function with that target, so portable GCC builds use the AVX2 kernels. Clang does not have the problem.

@@ -1,2 +1,3 @@
-include perseus_py.cpp README.md
+include README.md
+recursive-include src *.cpp *.hpp
 recursive-include include *.hpp
