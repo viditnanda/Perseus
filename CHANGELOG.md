@@ -43,7 +43,7 @@
 
 ### Building the Python module
 
-* Installing from source needs 2.2 GB of memory instead of 4.8 GB: the module is compiled in seven parts. Several are compiled at once where
+* Installing from source needs 2.6 GB of memory instead of 4.8 GB: the module is compiled in seven parts. Several are compiled at once where
   there is 3 GB of memory for each; the environment variable `PERSEUS_BUILD_JOBS` sets the number.
 
 ### Čech and alpha: thin simplices and extreme coordinates
