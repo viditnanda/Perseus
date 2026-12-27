@@ -1011,7 +1011,7 @@ private:
         Clear next_cleared;
         const double INF = std::numeric_limits<double>::infinity();
         constexpr bool NOSINK = std::is_same<typename std::decay<Sink>::type, NoSink>::value;
-        double all = 0; bool may_pass = NOSINK && k >= 2 && !SP; const double pass = pass_after * (streamed * (20 + 6 * WORDS) + 3.0 * (double)NE * WORDS);
+        double all = 0; bool may_pass = NOSINK && k >= 2 && !SP; const double pass = pass_after * (streamed * (20 + 6 * WORDS) + (double)NE * (60 + 40 * WORDS));
         if (may_pass) { long double c = 4; for (int i = 0; i <= k; ++i) c = c * (N - i) / (i + 1); may_pass = c + 8.0L * (NE + 2 * N) * WORDS <= (long double)pass_limit; }
         const size_t units_before = out.nonunit.size(); const bool unlucky_before = out.unlucky; const long long additions_before = out.additions;
         auto change = [&]() {                                          // give up the columns: one pass from the start
