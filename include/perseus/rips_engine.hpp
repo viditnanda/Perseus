@@ -12,6 +12,7 @@
 #include <cstring>
 #include "ring.hpp"
 #include "h1_classes.hpp"
+#include "live_labels.hpp"
 #include "cocycle_table.hpp"
 #include "types.hpp"
 #include "io.hpp"
@@ -58,6 +59,8 @@ public:
     typedef uint64_t idx_t;
     bool keep_zero_length = false;           // only bars computed explicitly; apparent/cone pairs are never seen
     bool use_h1_engine = true;
+    double pass_after = 0.6;             // degree k >= 2 changes from columns to one pass (live_degree) at this multiple of its predicted cost
+    size_t pass_limit = (size_t)2 << 30; // and only if that needs no more memory
     size_t h1_limit = (size_t)3 << 30;    // H1 engine: bytes of bitsets, beyond which it uses lists (h1_classes.hpp)
     size_t table_limit = (size_t)2 << 30; // degree 2: bytes for the cocycle table of a long column (cocycle_table.hpp); 0: never
     double table_after = 0.005;            // the column moves to the table once it has cost this multiple of a sweep
@@ -567,7 +570,7 @@ private:
         if (!used) { demand.reset(); return false; }
         S.vertex_birth = VB; S.threshold = std::numeric_limits<double>::infinity();
         RipsBackend next(S, dmax); next.keep_zero_length = keep_zero_length; next.use_h1_engine = use_h1_engine; next.pairs = pairs;
-        next.h1_limit = h1_limit; next.table_limit = table_limit; next.table_after = table_after; next.table_keep = table_keep;
+        next.h1_limit = h1_limit; next.table_limit = table_limit; next.table_after = table_after; next.table_keep = table_keep; next.pass_after = pass_after; next.pass_limit = pass_limit;
         // the object is never const itself: every caller builds it, and other threads only see it after the first run
         RipsBackend& self = const_cast<RipsBackend&>(*this); self = std::move(next);
         if (pairs) { *pairs = RipsPairs(); self.start_pairs(*pairs); }
@@ -762,7 +765,7 @@ private:
     template <class R, class F> bool each_cell(const R& ring, const Tables<R>& tables, int column, F&& g) const { const auto it = tables.of.find(column); return it == tables.of.end() || each_cell(ring, *it->second.first, it->second.second, g); }
 
     template <class R, class Pivots, class Cols, class Chains>
-    int sweep(const R& ring, std::vector<std::pair<idx_t, typename R::T>>& wv, std::vector<int32_t>& wverts, int32_t r0, const Pivots& pivot_of, const Cols& cols, const Chains& V, Tables<R>& tables, int column, Ent<typename R::T>& pivot, long long& additions, bool list) const {
+    int sweep(const R& ring, std::vector<std::pair<idx_t, typename R::T>>& wv, std::vector<int32_t>& wverts, int32_t r0, const Pivots& pivot_of, const Cols& cols, const Chains& V, Tables<R>& tables, int column, Ent<typename R::T>& pivot, long long& additions, double& cost, bool list) const {
         typedef typename R::T T; typedef Ent<T> E; E piv = pivot;
         if (!tables.spare) tables.spare.reset(new CocycleTable<R>(ring, NE, WORDS, SQ.data(), STR)); else tables.spare->clear();
         CocycleTable<R>& f = *tables.spare; if (!f.ok()) return -1;
@@ -826,15 +829,159 @@ private:
                 }
             }
             if (!f.store(r, a, b, L.data())) return -1;
-            flip((size_t)r); upto = r + 1; if (ops > 1e6) { spend(ops); ops = 0; }
+            flip((size_t)r); upto = r + 1; if (ops > 1e6) { spend(ops); cost += ops; ops = 0; }
         }
-        spend(ops); pivot = piv;
+        spend(ops); cost += ops; pivot = piv;
         if (!found && !list) return 0;
         wv.clear(); wverts.clear();
         const size_t bytes = NE * row_bytes<R>();
         if (!list && (double)(f.cells() * sizeof(wv[0])) > table_keep * (double)bytes && tables.bytes + bytes <= table_limit) { tables.of[column] = {std::move(tables.spare), last}; tables.bytes += bytes; return 1; }
         each_cell(ring, f, last, [&](const int32_t* v, const T& t) { wv.push_back({comb(v, 3), t}); if (list) wverts.insert(wverts.end(), v, v + 3); return true; });
         return found ? 1 : 0;
+    }
+
+    // ---- degree k >= 2 in one pass over the levels, following all live classes at once (live_labels.hpp) ---------------------
+    // F(s), for a k-cell s, is its label. A cycle has the class sum F, so the boundary of every (k+1)-cell must have the sum 0.
+    // At the level of ab, with link L, the new k-cells are ab + s, s a clique of k - 1 vertices of L, in colex order:
+    //  * if some w before s in L is adjacent to all of s, take the first: the relation of ab + s + w defines F (an apparent pair);
+    //  * if s is s' + w for the first w of s', or was cleared, it is the death of a (k-1)-class, and F = 0;
+    //  * otherwise a class is born, and F is this class.
+    // Of the (k+1)-cells ab + s + y only those need to be checked for which no w before y is adjacent to all: the relation of any other
+    // follows from smaller ones in the level, by the boundary of the (k+2)-cell with w. A relation that is not 0 kills its youngest class.
+    // At a cone level with apex z only F(ab + s) = +-F(az + s) -+ F(bz + s) is left. These are the pairs of cone_degree, and the same
+    // pivots up to sign. births: its columns, by level and index.
+    template <class R>
+    void live_degree(const R& ring, int k, const std::vector<std::pair<uint32_t, idx_t>>& births, BRun<Clear>& out) const {
+        typedef typename R::T T; const int m = k + 2;                  // the vertices of a (k+1)-cell
+        size_t total = 1; for (int j = 0; j < k + 1; ++j) total = total * (N - j) / (j + 1);
+        int32_t* const F = (int32_t*)std::calloc(total, sizeof(int32_t)); if (!F) throw std::bad_alloc();
+        struct Free { int32_t* p; ~Free() { std::free(p); } } guard{F};
+        LiveLabels<R> labels(ring); std::vector<size_t> born; size_t next = 0; Clear deaths;
+        // Bitsets that say where a label may be nonzero. TRI[xy]: the vertices of cells containing xy; ACT[x]: the same for x. They are
+        // supersets, renewed now and then. ON[x] and ON0: the same for the cells of the present level, without a and b.
+        std::vector<W> G((size_t)N * WORDS, 0), ACT((size_t)N * WORDS, 0), TRI(NE * WORDS, 0), ON((size_t)N * WORDS, 0), ON0(WORDS, 0);
+        struct Depth { W *full, *cand, *ta, *tb, *one; }; std::vector<W> room((size_t)(k + 1) * 5 * WORDS, 0); std::vector<Depth> D;
+        for (int d = 0; d <= k; ++d) { W* p = &room[(size_t)d * 5 * WORDS]; D.push_back({p, p + WORDS, p + 2 * WORDS, p + 3 * WORDS, p + 4 * WORDS}); }
+        int32_t t[34]; std::pair<int32_t, bool> face[34]; int32_t x[34], due[34]; int a = 0, b = 0, t0 = 0, t1 = 0; uint32_t r = 0; bool birth = false;
+        std::vector<idx_t> fresh, stored; double work = 0, renewed = 0; size_t kills = 0;
+        auto lowest = [&](const W* f, const W* g) { for (int i = t0; i < t1; ++i) if (const W q = f[i] & g[i]) return i * 64 + __builtin_ctzll(q); return -1; };
+        auto bit = [](const W* f, int v) { return (f[v >> 6] >> (v & 63) & 1) != 0; };
+        auto put = [](W* f, int v) { f[v >> 6] |= W(1) << (v & 63); };
+        // the next birth, if it is in this level: due = its vertices other than a and b, descending
+        auto advance = [&]() {
+            birth = next < births.size() && births[next].first == r; if (!birth) return;
+            int32_t v[34]; decode(births[next].second, k + 1, v); int n = 0; for (int i = k; i >= 0; --i) if (v[i] != a && v[i] != b) due[n++] = v[i];
+        };
+        auto due_in = [&](int n) { if (!birth) return false; for (int i = 0; i < n; ++i) if (due[i] != x[i]) return false; return true; };
+        // t = the cell ab + x[0..n) + w, sorted; returns the position of w. face[i]: the label of the face without t[i], and its sign
+        auto faces = [&](int n, int w) {
+            int q = 0; for (int i = n; i-- > 0;) t[q++] = x[i];        // x descends
+            for (int v : {w, a, b}) { int i = q++; while (i > 0 && t[i - 1] > v) { t[i] = t[i - 1]; --i; } t[i] = v; }
+            idx_t head = 0, tail = 0; for (int i = 1; i < m; ++i) tail += binc(t[i], i);
+            int pos = 0; work += 25;
+            for (int i = 0; i < m; ++i) { face[i] = {F[head + tail], (i & 1) != 0}; if (t[i] == w) pos = i; head += binc(t[i], i + 1); if (i + 1 < m) tail -= binc(t[i + 1], i + 1); }
+            return pos;
+        };
+        auto set = [&](int n, int32_t label) {                         // F(ab + x[0..n)) = label
+            int q = 0; for (int i = n; i-- > 0;) t[q++] = x[i];
+            for (int v : {a, b}) { int i = q++; while (i > 0 && t[i - 1] > v) { t[i] = t[i - 1]; --i; } t[i] = v; }
+            const idx_t c = comb(t, k + 1); F[c] = label; fresh.push_back(c);
+            for (int i = 0; i < n; ++i) { put(ON0.data(), x[i]); for (int j = 0; j < n; ++j) if (j != i) put(&ON[(size_t)x[i] * WORDS], x[j]); }
+        };
+        auto mark = [&](idx_t c) {                                     // F(c) != 0 is known to the later levels
+            decode(c, k + 1, t);
+            for (int i = 0; i <= k; ++i) { W* A = &ACT[(size_t)t[i] * WORDS]; for (int j = 0; j <= k; ++j) if (j != i) put(A, t[j]); for (int j = 0; j < i; ++j) { W* T3 = &TRI[(size_t)SQ[(size_t)t[i] * STR + t[j]] * WORDS]; for (int q = 0; q <= k; ++q) put(T3, t[q]); } }
+        };
+        auto define = [&](int n, int w) {                              // from the relation of ab + x + w
+            const int pos = faces(n, w); face[pos] = {0, false}; bool any = false; for (int i = 0; i < m; ++i) any |= face[i].first != 0;
+            if (!any || !labels.add(face, m)) return false;
+            if (!(pos & 1)) labels.negate();
+            set(n, labels.label()); return true;
+        };
+        auto check = [&](int n, int w) {
+            faces(n, w); bool any = false; for (int i = 0; i < m; ++i) any |= face[i].first != 0;
+            if (!any || !labels.add(face, m)) return;
+            const auto y = labels.youngest(); const auto& g = births[born[(size_t)y.first]]; const T cg = y.second; ++out.additions; ++kills;
+            const double bd = EDIAM[g.first], dd = EDIAM[r]; const idx_t cell = comb(t, m);
+            if (ring.partly_zero(cg)) out.unlucky = true;
+            if (!ring.is_pm1(cg)) { Pivot pv; pv.k = k; pv.key = g.second; pv.birth = bd; pv.death = dd; ring.store(cg, pv); out.nonunit.push_back(std::move(pv)); }
+            if (dd > bd) out.bars[k].push_back({bd, dd});
+            if (k < dmax) deaths.push_back(cell);
+            if (pairs) pairs->finite[k][g.second] = cell;
+            labels.kill(y.first, cg);
+        };
+        // x[n - 1] has been chosen: the sets of depth n
+        auto descend = [&](int n) {
+            const int v = x[n - 1]; const Depth& p = D[(size_t)n - 1]; const Depth& d = D[(size_t)n];
+            const W* Gv = &G[(size_t)v * WORDS]; const W* A = &TRI[(size_t)SQ[(size_t)a * STR + v] * WORDS]; const W* B = &TRI[(size_t)SQ[(size_t)b * STR + v] * WORDS]; W any = 0;
+            for (int j = t0; j < t1; ++j) {
+                W all = ON0[j], one = 0; for (int i = 0; i < n; ++i) { const W o = ON[(size_t)x[i] * WORDS + j]; one = (one & o) | all; all &= o; }      // afresh: cells are added all the time
+                d.full[j] = p.full[j] & Gv[j]; d.ta[j] = p.ta[j] & A[j]; d.tb[j] = p.tb[j] & B[j]; d.one[j] = one; any |= d.full[j] & (d.ta[j] | d.tb[j] | one);
+            }
+            work += 5 + 0.7 * (t1 - t0); return any != 0;
+        };
+        auto cell = [&](int n) {                                       // the k-cell ab + x[0..n), n = k - 1
+            const bool some = descend(n), mine = due_in(n); if (!some && !mine) return;
+            const Depth& d = D[(size_t)n]; const int last = x[n - 1], w = lowest(d.full, d.full); bool on = false;
+            if (mine) { born.push_back(next++); set(n, labels.born()); on = true; advance(); }
+            else if (w >= 0 && w < last && (bit(d.ta, w) || bit(d.tb, w) || bit(d.one, w))) on = define(n, w);
+            if (w < 0 || w >= last) return;
+            const W* Gw = &G[(size_t)w * WORDS];
+            for (int i = t0; i <= last >> 6; ++i) {
+                W q = d.full[i] & ~Gw[i]; if (!on) q &= d.ta[i] | d.tb[i] | d.one[i];
+                if (i == last >> 6) q &= (W(1) << (last & 63)) - 1;
+                for (; q; q &= q - 1) { const int y = i * 64 + __builtin_ctzll(q); if (y == w) continue; const int l = lowest(d.full, &G[(size_t)y * WORDS]); work += 3; if (l < 0 || l > y) check(n, y); }
+            }
+        };
+        auto rec = [&](auto&& self, int n) -> void {                   // x[0..n) chosen; cand: what may come next, full: all common neighbours
+            const Depth& p = D[(size_t)n]; const Depth& d = D[(size_t)n + 1];
+            for (int i = t0; i < t1; ++i) for (W q = p.cand[i]; q; q &= q - 1) {
+                const int v = i * 64 + __builtin_ctzll(q); x[n] = v;
+                if (n + 1 == k - 1) { cell(n + 1); continue; }
+                if (!descend(n + 1) && !due_in(n + 1)) continue;
+                for (int j = t0; j < t1; ++j) d.cand[j] = j < i ? p.cand[j] & d.full[j] : 0;
+                d.cand[i] = p.cand[i] & d.full[i] & ((W(1) << (v & 63)) - 1); self(self, n + 1);
+            }
+        };
+        // a cone level: ab + x from az + x and bz + x; here every vertex of x lies in ta, or every one in tb
+        auto cone = [&](auto&& self, int n, int z) -> void {
+            const Depth& p = D[(size_t)n]; const Depth& d = D[(size_t)n + 1];
+            for (int i = t0; i < t1; ++i) for (W q = p.cand[i]; q; q &= q - 1) {
+                const int v = i * 64 + __builtin_ctzll(q); x[n] = v; if (n + 1 == k - 1) { define(n + 1, z); continue; }
+                const W* Gv = &G[(size_t)v * WORDS]; const W* A = &TRI[(size_t)SQ[(size_t)a * STR + v] * WORDS]; const W* B = &TRI[(size_t)SQ[(size_t)b * STR + v] * WORDS];
+                for (int j = t0; j < t1; ++j) { d.ta[j] = p.ta[j] & A[j]; d.tb[j] = p.tb[j] & B[j]; d.cand[j] = j < i ? p.cand[j] & Gv[j] & (d.ta[j] | d.tb[j]) : 0; }
+                d.cand[i] = p.cand[i] & Gv[i] & (d.ta[i] | d.tb[i]) & ((W(1) << (v & 63)) - 1); work += 5 + 0.7 * (t1 - t0); self(self, n + 1, z);
+            }
+        };
+        for (r = 0; r < NE; ++r) {
+            a = std::min(EA[r], EB[r]); b = std::max(EA[r], EB[r]); const W* Ga = &G[(size_t)a * WORDS]; const W* Gb = &G[(size_t)b * WORDS]; const W* Aa = &ACT[(size_t)a * WORDS]; const W* Ab = &ACT[(size_t)b * WORDS];
+            const Depth& d = D[0]; for (int i = 0; i < WORDS; ++i) d.full[i] = Ga[i] & Gb[i];
+            t0 = 0; t1 = WORDS; while (t1 > 0 && !d.full[t1 - 1]) --t1;
+            while (t0 < t1 && !d.full[t0]) ++t0;
+            work += 10 + WORDS; W any = 0;
+            if (const int z = APEX[r]; z >= 0) {
+                const W* Ta = &TRI[(size_t)SQ[(size_t)a * STR + z] * WORDS]; const W* Tb = &TRI[(size_t)SQ[(size_t)b * STR + z] * WORDS];
+                for (int i = t0; i < t1; ++i) { d.ta[i] = Ta[i]; d.tb[i] = Tb[i]; any |= d.cand[i] = d.full[i] & (Ta[i] | Tb[i]); }
+                if (any) { d.cand[z >> 6] &= ~(W(1) << (z & 63)); cone(cone, 0, z); }
+            } else if (t0 < t1) {
+                advance(); for (int i = t0; i < t1; ++i) { d.cand[i] = d.full[i]; d.ta[i] = Aa[i]; d.tb[i] = Ab[i]; any |= d.full[i] & (Aa[i] | Ab[i]); }
+                if (any || birth) rec(rec, 0);
+            }
+            G[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63);
+            for (idx_t c : fresh) {
+                decode(c, k + 1, t); for (int i = 0; i <= k; ++i) for (int j = 0; j < WORDS; ++j) ON[(size_t)t[i] * WORDS + j] = 0;
+                if ((F[c] = labels.find(F[c]))) { stored.push_back(c); mark(c); }
+            }
+            if (!fresh.empty()) { fresh.clear(); std::fill(ON0.begin(), ON0.end(), 0); }
+            if (kills > 8 && work - renewed > 200.0 * (double)stored.size() + 5.0 * (double)TRI.size()) {
+                std::fill(ACT.begin(), ACT.end(), 0); std::fill(TRI.begin(), TRI.end(), 0); size_t o = 0;
+                for (idx_t c : stored) if ((F[c] = labels.find(F[c]))) { stored[o++] = c; mark(c); }
+                stored.resize(o); renewed = work; kills = 0;
+            }
+        }
+        const double INF = std::numeric_limits<double>::infinity();
+        labels.each_alive([&](int32_t g) { const auto& c = births[born[(size_t)g]]; out.bars[k].push_back({EDIAM[c.first], INF}); if (pairs) pairs->essential[k].push_back(c.second); });
+        std::sort(out.bars[k].begin(), out.bars[k].end()); std::sort(deaths.begin(), deaths.end()); out.clear_out[k] = std::move(deaths);
     }
 
     template <class R, class Sink>
@@ -863,7 +1010,19 @@ private:
         std::unordered_map<int, std::vector<std::pair<idx_t, T>>> V; Tables<R> tables;      // chains, as lists or as tables
         Clear next_cleared;
         const double INF = std::numeric_limits<double>::infinity();
+        constexpr bool NOSINK = std::is_same<typename std::decay<Sink>::type, NoSink>::value;
+        double all = 0; bool may_pass = NOSINK && k >= 2 && !SP; const double pass = pass_after * (streamed * (20 + 6 * WORDS) + 3.0 * (double)NE * WORDS);
+        if (may_pass) { long double c = 4; for (int i = 0; i <= k; ++i) c = c * (N - i) / (i + 1); may_pass = c + 8.0L * (NE + 2 * N) * WORDS <= (long double)pass_limit; }
+        const size_t units_before = out.nonunit.size(); const bool unlucky_before = out.unlucky; const long long additions_before = out.additions;
+        auto change = [&]() {                                          // give up the columns: one pass from the start
+            std::vector<std::pair<uint32_t, idx_t>> births(cols.size()); for (size_t i = 0; i < cols.size(); ++i) births[cols.size() - 1 - i] = {cols[i].lvl, cols[i].idx};
+            { std::vector<Col> c; c.swap(cols); decltype(pivot_of) p; p.swap(pivot_of); decltype(V) v; v.swap(V); Tables<R> t; std::swap(t, tables); }
+            out.bars[k].clear(); out.nonunit.erase(out.nonunit.begin() + (std::ptrdiff_t)units_before, out.nonunit.end()); out.unlucky = unlucky_before; out.additions = additions_before;
+            if (pairs) { pairs->finite[k].clear(); pairs->essential[k].clear(); }
+            live_degree(ring, k, births, out);
+        };
         for (size_t j = 0; j < cols.size(); ++j) {
+            if (may_pass && all > pass) { change(); return; }
             double bd = EDIAM[cols[j].lvl];
             int32_t cv[32]; decode(cols[j].idx, mk, cv);
             {   // emergent pair: the first same-level cofacet is not yet a pivot and not apparent
@@ -890,7 +1049,8 @@ private:
             add_cell(cv, cols[j].idx, ONE);
             E piv; bool found = false, swept = false, may_sweep = HasTable<R>::value && k == 2 && !SP && NE * row_bytes<R>() <= table_limit; double cost = 0;
             while (true) {
-                found = false; const double ops = 60 + SCAN * scans + HIT * hits; spend(ops); cost += ops; scans = hits = 0;
+                if (may_pass && all > pass) { change(); return; }
+                found = false; const double ops = 60 + SCAN * scans + HIT * hits; spend(ops); cost += ops; all += ops; scans = hits = 0;
                 while (!h.empty()) {
                     E t = h.top(); h.pop();
                     T c = t.c;
@@ -905,7 +1065,7 @@ private:
                     continue;
                 }
                 if constexpr (HasTable<R>::value) if (may_sweep && (uint32_t)(piv.lk >> 1) > cols[j].lvl && cost > table_after * sweep_cost<R>((size_t)(piv.lk >> 1)) + 2.0 * (double)NE + (tables.G.empty() ? 2.0 * N * row_bytes<R>() : 0)) {
-                    const int e = sweep(ring, wv, wverts, (int32_t)(piv.lk >> 1), pivot_of, cols, V, tables, (int)j, piv, out.additions, !std::is_same<typename std::decay<Sink>::type, NoSink>::value);
+                    const int e = sweep(ring, wv, wverts, (int32_t)(piv.lk >> 1), pivot_of, cols, V, tables, (int)j, piv, out.additions, all, !std::is_same<typename std::decay<Sink>::type, NoSink>::value);
                     if (e >= 0) { swept = true; ++out.sweeps; found = e == 1; break; }
                     may_sweep = false;                                  // a value that does not fit the table: on with chains
                 }
