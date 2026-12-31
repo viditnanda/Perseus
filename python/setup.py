@@ -15,7 +15,7 @@ DEPENDS = glob.glob(os.path.join("src", "*.hpp")) + glob.glob(os.path.join(INC, 
 
 
 def jobs():
-    """Files compiled at the same time: the biggest takes 2.2 GB, so one per 3 GB of memory. $PERSEUS_BUILD_JOBS overrides."""
+    """Files compiled at the same time: the biggest takes 2.6 GB, so one per 3 GB of memory. $PERSEUS_BUILD_JOBS overrides."""
     try:
         memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (AttributeError, ValueError, OSError):

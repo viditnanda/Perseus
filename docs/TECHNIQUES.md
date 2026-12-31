@@ -317,6 +317,22 @@ The bound and the Cayley–Menger algebra are classical, and enumerating simplic
 
 `tests/t_h2_table.cpp` compares with the engine without tables on eight kinds of input, among them suspensions of a projective plane and of a mod 3 Moore space, over F_2, F_p, Q and large primes; checks cocycles from the definition; checks that 2 and 3 are certified as bad; and forces overflows. Measured (`bench/rips_inprocess/results_h2.jsonl`). Describing the extension of a cocycle over a new edge by a potential on the link is elementary; the rest is engineering.
 
+**4.20 Many classes in degree 2 and up: one pass over all of them.** With thousands of bars (random metrics) no single column is long, but every column repeats work that others have done. The alternative (`RipsBackend::live_degree`) goes through the levels once and keeps, for every k-cell s, the class F(s) in the basis of the live classes: a cycle has the class given by the sum of F over its cells, as in the H_1 engine. The boundary of every (k+1)-cell must have sum 0; if it does not, the youngest class in the sum dies and is replaced everywhere. At the level of an edge ab with link L, the new k-cells are ab ∪ s for the cliques s of k−1 vertices of L.
+
+* If a vertex w of L that comes before all of s is adjacent to all of s, take the first such w. The relation of ab ∪ s ∪ w defines F(ab ∪ s) from cells that come earlier; this is an apparent pair. If s arises from a smaller clique by adding its first common neighbour, or was cleared by degree k−1, then F = 0. Otherwise a class is born.
+* Of the (k+1)-cells ab ∪ s ∪ y only those need a check for which no w before y is adjacent to all of s ∪ y. For the others, ∂∂ = 0 on the (k+2)-cell with w expresses the relation by relations of cells that come earlier in the level, so it can never be the first to kill anything. On 100 points with random distances this leaves few of the 41 million 4-cells.
+* At a cone level with apex z only F(ab ∪ s) = ±(F(az ∪ s) − F(bz ∪ s)) remains.
+
+The order inside a level is that of the column engine. The explicit pairs and the clearing sets are therefore the same, and so are the pivots up to sign, by uniqueness of the monomial factor in the Bruhat decomposition of the boundary matrix.
+
+Two things make it fast. *Labels are shared:* very many cells have the same F, so each combination is stored once (`live_labels.hpp`) and a cell holds its number. A death rewrites the labels that contain the class; when two become equal they are linked, and the cells are not touched. *Zeros are not visited:* bitsets record, for every edge and vertex and for the present level, where F may be nonzero, and the search through the cliques is confined to them.
+
+*When.* The columns start. When they have cost 0.6 times the predicted cost of the pass, which follows from the number of k-cells at the levels that are not cones, the degree starts again with the pass; it needs 4 bytes for each of the C(n, k+1) possible cells, at most 2 GB. Sparse input and runs that want cocycles stay with the columns.
+
+*H_1 below other degrees.* The engine of 4.18 now also serves runs up to H_2 and beyond. For this it visits the triangles of a level in colex order, pairs a new edge with its first triangle, and at a cone level looks at the triangle with the apex only. Its pairs are then those of the column engine, and degree 2 can clear with them.
+
+`tests/t_live.cpp` and `tests/t_h1_classes.cpp` compare bars, pairs, clearing sets and non-unit pivots with the column engine. Following all live classes at once is the principle of 4.18 and of active enumeration (1.10); we have not read the source of RedZeD. Engineering.
+
 ## 5. Chain complexes over Z, simplicial sets, magnitude homology, Laurent coefficients, finite groups
 
 **5.1 Filtered based chain complexes over Z (`chain.hpp`).** Cells with integer boundary coefficients and births. Validation checks that faces are earlier cells of one dimension less, born no later, and that d∘d = 0 exactly (128-bit accumulation, bigints when that overflows).

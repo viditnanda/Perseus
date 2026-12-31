@@ -52,15 +52,15 @@ struct Sink {
     template <class X> uint64_t value(const X& x) const { uint64_t q[1]; Mont<uint32_t, 1>(std::vector<uint64_t>{p}).residues(x, q); return q[0]; }
 };
 template <class R> void compare(const RipsInput& I, const R& ring, int t) {
-    RipsBackend A(I, 2); A.table_limit = 0; const Out ref = run(A, ring); nonunits += (long)ref.units.size();
-    for (double after : {-1e9, 0.0, 0.5}) { RipsBackend B(I, 2); B.table_after = after; const Out o = run(B, ring); check(o == ref, "with the table", t); swept += o.sweeps; }
-    { RipsBackend B(I, 2); B.table_after = -1e9; B.table_keep = 0; check(run(B, ring) == ref, "with cochains kept as tables", t); }
+    RipsBackend A(I, 2); A.pass_after = 1e300; A.table_limit = 0; const Out ref = run(A, ring); nonunits += (long)ref.units.size();
+    for (double after : {-1e9, 0.0, 0.5}) { RipsBackend B(I, 2); B.pass_after = 1e300; B.table_after = after; const Out o = run(B, ring); check(o == ref, "with the table", t); swept += o.sweeps; }
+    { RipsBackend B(I, 2); B.pass_after = 1e300; B.table_after = -1e9; B.table_keep = 0; check(run(B, ring) == ref, "with cochains kept as tables", t); }
 }
 // exact rationals: the same bars as with big ones and no table, or an overflow that the caller can see
 static void rationals(const RipsInput& I, int t) {
-    auto bars = [](Out o) { return o.bars; }; RipsBackend A(I, 2); A.table_limit = 0; const auto ref = bars(run(A, QHyb()));
+    auto bars = [](Out o) { return o.bars; }; RipsBackend A(I, 2); A.pass_after = 1e300; A.table_limit = 0; const auto ref = bars(run(A, QHyb()));
     for (double keep : {0.5, 0.0}) {
-        RipsBackend B(I, 2); B.table_after = -1e9; B.table_keep = keep; Tight s; Q64 q; const Out x = run(B, s), y = run(B, q), z = run(B, QHyb()); swept += x.sweeps + y.sweeps + z.sweeps;
+        RipsBackend B(I, 2); B.pass_after = 1e300; B.table_after = -1e9; B.table_keep = keep; Tight s; Q64 q; const Out x = run(B, s), y = run(B, q), z = run(B, QHyb()); swept += x.sweeps + y.sweeps + z.sweeps;
         if (s.overflow) ++overflows; else { ++exact; check(x.bars == ref, "no overflow reported, but wrong bars", t); }
         check(q.overflow || y.bars == ref, "64-bit rationals", t); check(z.bars == ref, "big rationals", t);
     }
@@ -94,9 +94,9 @@ int main(int argc, char** argv) {
         rationals(I, t); compare(I, GF2(), t); const uint64_t small[] = {3, 5, 7, 131, 1009}; const uint64_t p = small[t % 5]; compare(I, Mont<uint32_t, 1>(std::vector<uint64_t>{p}), t); if (kind >= 6) compare(I, Mont<uint32_t, 1>(std::vector<uint64_t>{3}), t);
         compare(I, Mont<uint64_t, 1>(std::vector<uint64_t>{2305843009213693951ull}), t); if (t % 3 == 0) compare(I, Mont<uint64_t, 2>(std::vector<uint64_t>{2305843009213693951ull, 2305843009213693921ull}), t);
         if (t % 4 == 0 || kind >= 6) {                                                                                     // cocycles; bad primes
-            RipsBackend B(I, 2); B.table_after = -1e9; std::vector<int> rank((size_t)n * n, -1); for (size_t r = 0; r < B.num_edges(); ++r) { int32_t v[2]; B.level_edge((int)r, v); rank[(size_t)v[0] * n + v[1]] = rank[(size_t)v[1] * n + v[0]] = (int)r; }
+            RipsBackend B(I, 2); B.pass_after = 1e300; B.table_after = -1e9; std::vector<int> rank((size_t)n * n, -1); for (size_t r = 0; r < B.num_edges(); ++r) { int32_t v[2]; B.level_edge((int)r, v); rank[(size_t)v[0] * n + v[1]] = rank[(size_t)v[1] * n + v[0]] = (int)r; }
             if (n <= 40 || t % 16 == 0) { B.run_all(GF2(), Sink{B, rank, n, t, 2}); B.run_all(Mont<uint32_t, 1>(std::vector<uint64_t>{3}), Sink{B, rank, n, t, 3}); }
-            CertifyOptions c; c.threads = 1; RipsBackend A(I, 2); A.table_limit = 0; const auto u = certify(A, c), v = certify(B, c);
+            CertifyOptions c; c.threads = 1; RipsBackend A(I, 2); A.pass_after = 1e300; A.table_limit = 0; const auto u = certify(A, c), v = certify(B, c);
             check(u.first.bars == v.first.bars, "certify: bars over Q", t); auto primes = [](const Certificate& z) { std::vector<std::pair<uint64_t, Barcode>> w; for (auto& y : z.bad) w.push_back({y.p, y.only_p}); return w; };
             check(primes(u.second) == primes(v.second) && u.second.certified() == v.second.certified() && u.second.complete() && v.second.complete(), "certify: bad primes", t); bad_primes += (long)v.second.bad.size();
             if (kind >= 6 && I.threshold == 2.5) check(std::any_of(v.second.bad.begin(), v.second.bad.end(), [&](const BadPrime& y) { return y.p == (kind == 6 ? 2u : 3u); }), "the torsion prime is found", t);

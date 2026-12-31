@@ -44,6 +44,20 @@ static void rationals(const RipsInput& I, int t) {
         CertifyOptions c; c.threads = 1; c.classify = false; check(bars(certify(A, c).first.bars[1]) == ref, "certify", t);
     }
 }
+// inside a run up to degree 2 or 3 the H1 engine has to give the very pairs of the cohomology engine, since degree 2 clears with them;
+// dense and as a list of edges
+template <class R> static void above(const RipsInput& I, const R& ring, int d, int t) {
+    RipsInput L; L.n = I.n; L.threshold = I.threshold; L.from_edges = true;
+    for (int i = 1; i < I.n; ++i) for (int j = 0; j < i; ++j) if (I.dist(i, j) <= I.threshold) L.edges.push_back({i, j, I.dist(i, j)});
+    for (const RipsInput* J : {&I, (const RipsInput*)&L}) {
+        RipsBackend A(*J, d), B(*J, d); B.use_h1_engine = false; RipsPairs p, q; A.pairs = &p; B.pairs = &q; A.start_pairs(p); B.start_pairs(q);
+        const auto x = A.run(ring, 0, d, nullptr), y = B.run(ring, 0, d, nullptr); check(x.clear_out[1] == y.clear_out[1], "the clearing set", t);
+        for (int k = 0; k <= d; ++k) {
+            auto e = p.essential[k], f = q.essential[k]; std::sort(e.begin(), e.end()); std::sort(f.begin(), f.end());
+            check(bars(x.bars[k]) == bars(y.bars[k]) && p.finite[k] == q.finite[k] && e == f, "bars and pairs inside a longer run", t);
+        }
+    }
+}
 int main(int argc, char** argv) {
     const int T = argc > 1 ? atoi(argv[1]) : 600; std::mt19937_64 g(argc > 2 ? strtoull(argv[2], nullptr, 10) : 1);
     auto U = [&]() { return (double)(g() >> 11) * 0x1p-53; };
@@ -64,6 +78,7 @@ int main(int argc, char** argv) {
         std::vector<WEdge> E = radius_edges(S, S.threshold); as_graph(S, E);
         compare(I, S, GF2(), t); compare(I, S, Mont<uint32_t, 1>(std::vector<uint64_t>{t % 2 ? 3u : 7u}), t);
         rationals(I, t);
+        if (I.n <= 60) { const int d = I.n <= 20 && t % 3 == 0 ? 3 : 2; above(I, GF2(), d, t); above(I, Mont<uint32_t, 1>(std::vector<uint64_t>{3}), d, t); above(I, QHyb(), d, t); }
         if (t % 4 == 0) compare(I, S, Mont<uint64_t, 2>(std::vector<uint64_t>{2305843009213693951ull, 2305843009213693921ull}), t);
     }
     printf("t_h1_classes: %ld checks, %ld failures (%ld classes killed; with little room for rationals %ld runs overflowed, %ld did not)\n", checks, fails, killed, overflows, exact); return fails != 0;
