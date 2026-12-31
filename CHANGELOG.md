@@ -26,6 +26,12 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Rips H1 with long bars or many classes
+
+* `--maxdim 1` is up to 20 times faster where the reduction is the hard part: 0.04 s instead of 0.84 s for 450 points with random
+  distances, 4 s instead of more than 12 s for 3,000 points on a torus (F_2). Results are the same, representatives included
+  (`docs/TECHNIQUES.md` §4.18).
+
 ### Building the Python module
 
 * Installing from source needs 2.2 GB of memory instead of 4.8 GB: the module is compiled in seven parts. Several are compiled at once where

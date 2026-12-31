@@ -11,6 +11,7 @@
 #pragma once
 #include <cstring>
 #include "ring.hpp"
+#include "h1_classes.hpp"
 #include "types.hpp"
 #include "io.hpp"
 #include <vector>
@@ -56,6 +57,7 @@ public:
     typedef uint64_t idx_t;
     bool keep_zero_length = false;           // only bars computed explicitly; apparent/cone pairs are never seen
     bool use_h1_engine = true;
+    size_t h1_limit = (size_t)3 << 30;    // H1 engine: bytes of bitsets, beyond which it uses lists (h1_classes.hpp)
 
     RipsBackend(const RipsInput& R, int maxdim) : dmax(maxdim) {
         N = R.n; WORDS = std::max(1, (N + 63) / 64);
@@ -844,75 +846,44 @@ private:
         constexpr bool SINK = !std::is_same<typename std::decay<Sink>::type, NoSink>::value;
         typedef typename R::T T;
         typedef std::vector<std::pair<int, T>> SVec;
-        const T ONE = ring.one(), MONE = ring.neg(ring.one());
-        auto axpy = [&](const SVec& x, T f, const SVec& y, SVec& o) {
-            o.clear(); size_t i = 0, j = 0;
-            while (i < x.size() || j < y.size()) {
-                if (j == y.size() || (i < x.size() && x[i].first < y[j].first)) { o.push_back(x[i++]); continue; }
-                if (i == x.size() || y[j].first < x[i].first) { T c = ring.mul(f, y[j].second); if (!ring.is_zero(c)) o.push_back({y[j].first, c}); ++j; continue; }
-                T c = ring.add(x[i].second, ring.mul(f, y[j].second));
-                if (!ring.is_zero(c)) o.push_back({x[i].first, c}); ++i; ++j;
-            }
-        };
-        auto lb = [](SVec& v, int key) { return std::lower_bound(v.begin(), v.end(), key, [](const std::pair<int, T>& e, int kk) { return e.first < kk; }); };
+        // NUM: the row number (h1_classes.hpp) of an active edge, 0 for the others; by vertices, or by rank in sparse mode. Mostly
+        // untouched, hence calloc
+        struct Table { int32_t* p; explicit Table(size_t n) : p((int32_t*)std::calloc(std::max<size_t>(1, n), sizeof(int32_t))) { if (!p) throw std::bad_alloc(); } ~Table() { std::free(p); } Table(const Table&) = delete; Table& operator=(const Table&) = delete; };
         std::vector<W> G(SP ? 0 : (size_t)N * WORDS, 0), ACT(SP ? 0 : (size_t)N * WORDS, 0);
-        std::vector<char> live(SP ? NE : 0, 0);                        // sparse mode: the active edges, by rank
+        const Table NUM(SP ? NE : (size_t)N * N); int32_t* const num = NUM.p; H1Classes<R> cls(ring, h1_limit);
         std::vector<int> par(N); for (int i = 0; i < N; ++i) par[i] = i;
         auto find = [&](int x) { while (par[x] != x) x = par[x] = par[par[x]]; return x; };
-        std::unordered_map<int, SVec> Rm; std::unordered_map<int, std::vector<int>> Ri;
-        // ACT: the active edges (stored, nonzero reduced classes) as bitsets, and AL: the same as neighbour lists,
-        // which are short when few classes are alive (the usual case), so triangles through an active edge are
-        // found from the lists instead of by intersecting whole neighbourhoods.
+        // ACT: the active edges (nonzero classes) as bitsets, and AL: the same as neighbour lists, which are short when few classes
+        // are alive, so triangles through an active edge are found from whichever is less work.
         std::vector<std::vector<int>> AL(SP ? 0 : N);
-        auto setact = [&](int r, bool on) {
-            if (SP) { live[r] = on; return; }
-            const int a = EA[r], b = EB[r];
-            W ma = W(1) << (b & 63), mb = W(1) << (a & 63);
-            if (on) { ACT[(size_t)a * WORDS + (b >> 6)] |= ma; ACT[(size_t)b * WORDS + (a >> 6)] |= mb; AL[a].push_back(b); AL[b].push_back(a); }
-            else {
-                ACT[(size_t)a * WORDS + (b >> 6)] &= ~ma; ACT[(size_t)b * WORDS + (a >> 6)] &= ~mb;
-                auto drop = [](std::vector<int>& v, int x) { auto it = std::find(v.begin(), v.end(), x); *it = v.back(); v.pop_back(); };
-                drop(AL[a], b); drop(AL[b], a);
-            }
+        auto activate = [&](int r) {
+            const int32_t e = cls.born(r); if (SP) { num[r] = e; return; }
+            const int a = EA[r], b = EB[r]; num[(size_t)a * N + b] = num[(size_t)b * N + a] = e;
+            ACT[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); ACT[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63); AL[a].push_back(b); AL[b].push_back(a);
         };
-        SVec bar, tmp;
-        auto cocycle = [&](int g, const std::vector<int>& zs, SVec& c) {     // zs may be out of date and repeat itself
-            c.clear();
-            for (int z : zs) { auto it = Rm.find(z); if (it == Rm.end()) continue; auto pos = lb(it->second, g); if (pos != it->second.end() && pos->first == g) c.push_back({z, pos->second}); }
-            std::sort(c.begin(), c.end(), [](const std::pair<int, T>& a, const std::pair<int, T>& b) { return a.first < b.first; });
-            c.erase(std::unique(c.begin(), c.end(), [](const std::pair<int, T>& a, const std::pair<int, T>& b) { return a.first == b.first; }), c.end());
+        auto deactivate = [&](int r) {
+            if (SP) { num[r] = 0; return; }
+            const int a = EA[r], b = EB[r]; num[(size_t)a * N + b] = num[(size_t)b * N + a] = 0;
+            ACT[(size_t)a * WORDS + (b >> 6)] &= ~(W(1) << (b & 63)); ACT[(size_t)b * WORDS + (a >> 6)] &= ~(W(1) << (a & 63));
+            auto drop = [](std::vector<int>& v, int x) { auto it = std::find(v.begin(), v.end(), x); *it = v.back(); v.pop_back(); };
+            drop(AL[a], b); drop(AL[b], a);
         };
-        auto rof = [&](int e) -> const SVec* { auto it = Rm.find(e); return it == Rm.end() ? nullptr : &it->second; };
-        auto process = [&](int x0, int x1, int x2, int yr) {
-            int e12 = rk(x1, x2), e02 = rk(x0, x2), e01 = rk(x0, x1);
-            bar.clear();
-            const SVec* r12 = rof(e12); const SVec* r02 = rof(e02); const SVec* r01 = rof(e01);
-            if (r12) { axpy(bar, ONE, *r12, tmp); bar.swap(tmp); }
-            if (r02) { axpy(bar, MONE, *r02, tmp); bar.swap(tmp); }
-            if (r01) { axpy(bar, ONE, *r01, tmp); bar.swap(tmp); }
-            if (bar.empty()) return;
-            int g = bar.back().first; T cg = bar.back().second;
-            if (pairs) { int32_t tv[3] = {x0, x1, x2}; pairs->finite[1][edge_index(EA[g], EB[g])] = comb(tv, 3); }
+        SVec tmp;
+        // the triangle abw, with the row numbers of its edges, in the level of the edge yr
+        auto process = [&](int a, int b, int w, int32_t ab, int32_t aw, int32_t bw, int yr) {
+            if (a > b) { std::swap(a, b); std::swap(aw, bw); }
+            const bool kills = w < a ? cls.relation(ab, bw, aw) : w < b ? cls.relation(bw, ab, aw) : cls.relation(bw, aw, ab);
+            if (!kills) return;
+            const std::pair<int32_t, T> y = cls.youngest(); const int g = cls.rank_of_class(y.first); const T cg = y.second;
+            if (pairs) { int32_t tv[3] = {a, b, w}; std::sort(tv, tv + 3); pairs->finite[1][edge_index(EA[g], EB[g])] = comb(tv, 3); }
             ++out.additions;
             if (ring.partly_zero(cg)) out.unlucky = true;
             if (!ring.is_pm1(cg)) {
                 Pivot pv; pv.k = 1; pv.key = (uint64_t)g; pv.birth = EDIAM[g]; pv.death = EDIAM[yr]; ring.store(cg, pv); out.nonunit.push_back(std::move(pv));
             }
             if (EDIAM[g] < EDIAM[yr]) out.bars[1].push_back({EDIAM[g], EDIAM[yr]});
-            T fac0 = ring.neg(ring.inv(cg));
-            std::vector<int> zs; zs.swap(Ri[g]); Ri.erase(g);
-            if constexpr (SINK) if (EDIAM[g] < EDIAM[yr]) { cocycle(g, zs, tmp); sink(g, yr, tmp); }
-            for (int z : zs) {
-                auto it = Rm.find(z); if (it == Rm.end()) continue;
-                SVec& rz = it->second;
-                auto pos = lb(rz, g);
-                if (pos == rz.end() || pos->first != g) continue;
-                T fac = ring.mul(fac0, pos->second);
-                axpy(rz, fac, bar, tmp);
-                for (auto& pr : tmp) { auto q = lb(rz, pr.first); if (q == rz.end() || q->first != pr.first) Ri[pr.first].push_back(z); }
-                rz.swap(tmp);
-                if (rz.empty()) { Rm.erase(it); setact(z, false); }
-            }
+            if constexpr (SINK) if (EDIAM[g] < EDIAM[yr]) { cls.support(y.first, tmp); sink(g, yr, tmp); }
+            cls.kill(y.first, cg, deactivate);
         };
         // For the new edge r = ab, with L the common earlier neighbours of a and b:
         //  * r becomes active iff it closes a cycle and every w in L has (a, w) or (b, w) active; otherwise a
@@ -920,7 +891,7 @@ private:
         //  * the triangles processed are abw for w in C = {w in L : (a, w) or (b, w) active}, in increasing w,
         //    each checked again just before it is processed, since processing can deactivate edges.
         // C comes from the active lists of a and b; the scan for an inactive w stops at its first word.
-        std::vector<int> C;
+        std::vector<int> C; std::vector<W> CB(WORDS);
         std::vector<std::array<int32_t, 3>> SC;                        // sparse mode: (w, rank of aw, rank of bw)
         for (size_t r = 0; r < NE && SP; ++r) {
             const int a = EA[r], b = EB[r], u = find(a), v = find(b);
@@ -930,17 +901,14 @@ private:
                 if (NBV[p] < NBV[q]) ++p; else if (NBV[q] < NBV[p]) ++q;
                 else {
                     if (NBR[p] < (int32_t)r && NBR[q] < (int32_t)r) {
-                        if (live[NBR[p]] || live[NBR[q]]) SC.push_back({NBV[p], NBR[p], NBR[q]}); else if (third < 0) third = NBV[p];
+                        if (num[NBR[p]] || num[NBR[q]]) SC.push_back({NBV[p], NBR[p], NBR[q]}); else if (third < 0) third = NBV[p];
                     }
                     ++p; ++q;
                 }
             }
             if (third >= 0) { if (pairs) pairs->h1_third[r] = third; }
-            else { Rm[(int)r] = SVec{{(int)r, ONE}}; Ri[(int)r].push_back((int)r); live[r] = 1; }
-            for (auto& c : SC) {
-                if (!live[r] && !live[c[1]] && !live[c[2]]) continue;
-                int xs[3] = {a, b, c[0]}; std::sort(xs, xs + 3); process(xs[0], xs[1], xs[2], (int)r);
-            }
+            else activate((int)r);
+            for (auto& c : SC) if (num[r] || num[c[1]] || num[c[2]]) process(a, b, c[0], num[r], num[c[1]], num[c[2]], (int)r);
         }
         for (size_t r = 0; r < NE && !SP; ++r) {
             int a = EA[r], b = EB[r];
@@ -956,30 +924,29 @@ private:
                     if (pairs) pairs->h1_third[r] = t * 64 + __builtin_ctzll(fr);    // abw comes first in its level
                     break;
                 }
-                if (!free_w) { Rm[(int)r] = SVec{{(int)r, ONE}}; Ri[(int)r].push_back((int)r); setact((int)r, true); }
+                if (!free_w) activate((int)r);
             }
-            C.clear();
-            for (int w : AL[a]) if ((Gb[w >> 6] >> (w & 63)) & 1) C.push_back(w);
-            for (int w : AL[b]) if (w != a && ((Ga[w >> 6] >> (w & 63)) & 1)) C.push_back(w);
-            if (!C.empty()) {
+            const int32_t* const na = num + (size_t)a * N; const int32_t* const nb = num + (size_t)b * N;
+            auto at = [&](int w) { const int32_t e = na[b], aw = na[w], bw = nb[w]; if (e || aw || bw) process(a, b, w, e, aw, bw, (int)r); };
+            if (AL[a].size() + AL[b].size() > (size_t)WORDS / 4 + 4) {
+                W any = 0; for (int t = 0; t < WORDS; ++t) any |= CB[t] = Ga[t] & Gb[t] & (Aa[t] | Ab[t]);      // all of C before the first triangle: processing changes ACT
+                if (any) for (int t = 0; t < WORDS; ++t) for (W m = CB[t]; m; m &= m - 1) at(t * 64 + __builtin_ctzll(m));
+            } else if (!AL[a].empty() || !AL[b].empty()) {
+                C.clear();
+                for (int w : AL[a]) if ((Gb[w >> 6] >> (w & 63)) & 1) C.push_back(w);
+                for (int w : AL[b]) if (w != a && ((Ga[w >> 6] >> (w & 63)) & 1)) C.push_back(w);
                 std::sort(C.begin(), C.end()); C.erase(std::unique(C.begin(), C.end()), C.end());
-                for (int w : C) {
-                    if (!Rm.count((int)r)) {
-                        bool aw = (Aa[w >> 6] >> (w & 63)) & 1, bw = (Ab[w >> 6] >> (w & 63)) & 1;
-                        if (!aw && !bw) continue;
-                    }
-                    int xs[3] = {a, b, w}; std::sort(xs, xs + 3); process(xs[0], xs[1], xs[2], (int)r);
-                }
+                for (int w : C) at(w);
             }
             G[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63);
         }
         const double INF = std::numeric_limits<double>::infinity();
         // d_2 has at most NE rows and columns with 3 entries +-1
         out.note_bound(1, (double)NE * 0.5 * std::log2(3.0), (double)NE);
-        for (auto& kv : Ri) {
-            out.bars[1].push_back({EDIAM[kv.first], INF});
-            if (pairs) pairs->essential[1].push_back(edge_index(EA[kv.first], EB[kv.first]));
-            if constexpr (SINK) { cocycle(kv.first, kv.second, tmp); sink(kv.first, -1, tmp); }
+        for (int32_t c : cls.alive()) {
+            const int g = cls.rank_of_class(c); out.bars[1].push_back({EDIAM[g], INF});
+            if (pairs) pairs->essential[1].push_back(edge_index(EA[g], EB[g]));
+            if constexpr (SINK) { cls.support(c, tmp); sink(g, -1, tmp); }
         }
         std::sort(out.bars[1].begin(), out.bars[1].end());
     }
