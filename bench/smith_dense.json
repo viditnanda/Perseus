@@ -1,0 +1,134 @@
+{
+ "blocks": [
+  {
+   "block": "T80",
+   "size": "40x40",
+   "torsion_bits": [
+    2,
+    94
+   ],
+   "perseus_s": 0.001,
+   "flint_snf_s": 0.0011,
+   "flint_det_s": 0.0006,
+   "flint_solve_s": 0.0002,
+   "speedup_vs_flint_snf": 1.1,
+   "perseus_stages": {
+    "rank_profile": 2e-05,
+    "solves": 0.00022,
+    "det_mod_primes": 0.00058,
+    "primes": 37,
+    "rough": 7e-05,
+    "local": 6e-05,
+    "hadamard_bits": 850,
+    "det_bits": 96
+   }
+  },
+  {
+   "block": "T100",
+   "size": "100x100",
+   "torsion_bits": [
+    222
+   ],
+   "perseus_s": 0.0093,
+   "flint_snf_s": 0.0442,
+   "flint_det_s": 0.0169,
+   "flint_solve_s": 0.002,
+   "speedup_vs_flint_snf": 4.7,
+   "perseus_stages": {
+    "rank_profile": 0.00017,
+    "solves": 0.00211,
+    "det_mod_primes": 0.0065,
+    "primes": 99,
+    "rough": 0.00015,
+    "local": 0.00048,
+    "hadamard_bits": 2294,
+    "det_bits": 222
+   }
+  },
+  {
+   "block": "T120",
+   "size": "173x173",
+   "torsion_bits": [
+    2,
+    382
+   ],
+   "perseus_s": 0.0479,
+   "flint_snf_s": 0.3712,
+   "flint_det_s": 0.1154,
+   "flint_solve_s": 0.0091,
+   "speedup_vs_flint_snf": 7.7,
+   "perseus_stages": {
+    "rank_profile": 0.00065,
+    "solves": 0.00738,
+    "det_mod_primes": 0.03772,
+    "primes": 176,
+    "rough": 0.00027,
+    "local": 0.00318,
+    "hadamard_bits": 4053,
+    "det_bits": 383
+   }
+  },
+  {
+   "block": "T150",
+   "size": "334x334",
+   "torsion_bits": [
+    703
+   ],
+   "perseus_s": 0.4837,
+   "flint_snf_s": 4.3211,
+   "flint_det_s": 1.7698,
+   "flint_solve_s": 0.0551,
+   "speedup_vs_flint_snf": 8.9,
+   "perseus_stages": {
+    "rank_profile": 0.00369,
+    "solves": 0.04028,
+    "det_mod_primes": 0.41907,
+    "primes": 470,
+    "rough": 0.00059,
+    "local": 0.013,
+    "hadamard_bits": 10553,
+    "det_bits": 703
+   }
+  }
+ ],
+ "command_line": [
+  {
+   "complex": "make_complex.py 80 1",
+   "cells": 6321,
+   "torsion_bits": [
+    124
+   ],
+   "bad_primes": 4,
+   "perseus_s": 0.056
+  },
+  {
+   "complex": "make_complex.py 100 1",
+   "cells": 9901,
+   "torsion_bits": [
+    230
+   ],
+   "bad_primes": 3,
+   "perseus_s": 0.154
+  },
+  {
+   "complex": "make_complex.py 120 1",
+   "cells": 14281,
+   "torsion_bits": [
+    373
+   ],
+   "bad_primes": 3,
+   "perseus_s": 0.169
+  },
+  {
+   "complex": "make_complex.py 150 1",
+   "cells": 22351,
+   "torsion_bits": [
+    647
+   ],
+   "bad_primes": 3,
+   "perseus_s": 0.559
+  }
+ ],
+ "threads": 1,
+ "machine": "\t: Intel(R) Xeon(R) Processor @ 2.10GHz"
+}

@@ -2,6 +2,8 @@
 #include "common.hpp"
 #include "perseus/chain.hpp"
 #include "perseus/simplicial_set.hpp"
+#include "perseus/uniform.hpp"
+#include <memory>
 
 static py::list integral_to_py(const IntegralHomology& H) {
     py::list out;
@@ -40,15 +42,35 @@ py::dict solve_chain(FilteredComplex C, int maxdim, bool zero_length, const std:
     Prepared P(R.C);
     int dir = direction == "cohomology" ? 0 : direction == "homology" ? 1 : direction == "forward" ? 2 : auto_direction(P, std::min(md_, std::max(P.D, 0)));
     ReducedBackend be(R, P, md_, dir); be.keep_zero_length = zero_length;
-    py::dict res = solve(be, o);
+    const bool qmode = (o.coeff == "Q" || o.coeff == "q" || o.coeff == "0");
+    // every residual cell born at one value: with integral=True the Smith forms give the barcode over Q and every F_p
+    // and the bad primes, so the reduction over Q and its reruns are skipped (perseus/uniform.hpp)
+    std::unique_ptr<uniform::Derived> U;
+    double ub = 0;
+    if (integral && qmode && o.classify && !o.torsion && uniform::births_uniform(R.C, ub)) {
+        validate_classification(o);
+        py::gil_scoped_release nogil;
+        try { U.reset(new uniform::Derived(uniform::derive(R.C, md_, zero_length, &R.zero))); } catch (std::exception&) { U.reset(); }
+    }
+    py::dict res;
+    if (U) {
+        Certificate c; Barcode q;
+        { py::gil_scoped_release nogil; q = U->bars(BigInt(0)); c = U->certificate(); }
+        res["coefficients"] = "Q"; res["barcode"] = bars_to_py(q); res["certificate"] = cert_to_py(c);
+        if (!o.fp.empty()) {
+            py::dict fb;
+            for (uint64_t p : o.fp) { if (!is_prime64(p)) throw std::invalid_argument("fp entries must be primes"); fb[py::int_(p)] = bars_to_py(U->bars(BigInt::from_u64(p))); }
+            res["fields"] = fb;
+        }
+    } else res = solve(be, o);
     py::dict red; red["cells"] = C.size(); red["after"] = R.C.size(); red["pairs"] = R.pairs; red["skipped_overflow"] = R.skipped_overflow;
     res["reduction"] = red;
     if (integral || !image.is_none()) {
         py::dict I;
         if (integral) {
-            IntegralHomology H; { py::gil_scoped_release nogil; H = integral_homology(R.C, md_); }
+            IntegralHomology H;
+            if (U) H = U->H; else { py::gil_scoped_release nogil; H = integral_homology(R.C, md_); }
             I["homology"] = integral_to_py(H);
-            bool qmode = (o.coeff == "Q" || o.coeff == "q" || o.coeff == "0");
             if (qmode && res.contains("certificate")) {
                 py::dict fb;
                 for (auto item : res["certificate"]["bad_primes"].cast<py::dict>()) {
@@ -57,7 +79,7 @@ py::dict solve_chain(FilteredComplex C, int maxdim, bool zero_length, const std:
                     if (pi.attr("bit_length")().cast<int>() > 63) continue;
                     uint64_t p = pi.cast<uint64_t>();
                     if (!is_prime64(p)) continue;
-                    Barcode b; { py::gil_scoped_release nogil; b = run_field(be, p, 0, be.maxdim(), nullptr).bars; }
+                    Barcode b; { py::gil_scoped_release nogil; b = U ? U->bars(BigInt::from_u64(p)) : run_field(be, p, 0, be.maxdim(), nullptr).bars; }
                     fb[py::int_(p)] = bars_to_py(b);
                 }
                 I["bad_prime_barcodes"] = fb;

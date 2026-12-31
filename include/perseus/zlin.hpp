@@ -1,9 +1,11 @@
 // zlin.hpp -- exact integer linear algebra for the integral outputs: Smith normal form (invariant
 // factors), kernel bases and quotients of lattices. Every routine runs first in int64 with overflow
-// checks and is repeated in BigInt when a check fails, so results are exact for any input size the
-// matrices allow (they are dense: these routines are meant for residual complexes after reduction).
+// checks; when a check fails, the Smith form goes to the modular algorithm of smith.hpp and the other
+// routines are repeated in BigInt, so results are exact for any input size the matrices allow (they are
+// dense: these routines are meant for residual complexes after reduction).
 #pragma once
 #include "bigint.hpp"
+#include "smith.hpp"
 #include <vector>
 #include <cstdint>
 #include <stdexcept>
@@ -47,10 +49,13 @@ template <class T> using Mat = std::vector<std::vector<T>>;   // row-major, m[r]
 // ---- Smith normal form: rank and invariant factors d_1 | d_2 | ... (positive, nonzero) ------------------
 inline std::vector<BigInt> finish_snf(std::vector<BigInt> d) { return d; }
 template <class T>
-std::vector<BigInt> snf_impl(Mat<T> A) {
+std::vector<BigInt> snf_impl(Mat<T> A, bool budget = false) {
     // the classical algorithm with a global least-modulus pivot at every round and rounded quotients, which
-    // keeps the entries small (pivoting on the first nonzero entry blows up even on 8 x 9 matrices)
+    // keeps the entries small (pivoting on the first nonzero entry blows up even on 8 x 9 matrices).
+    // budget: give up (Overflow) once the rounds average more than four per column after a start of 16, the
+    // sign of large pivots, where the modular algorithm is far faster than letting the entries grow
     size_t R = A.size(), C = R ? A[0].size() : 0;
+    size_t rounds = 0;
     std::vector<BigInt> d;
     auto rquo = [](const T& a, const T& b) {   // a / b rounded to a nearest integer
         T q = zquo(a, b), r = zsub(a, zmul(q, b));
@@ -64,6 +69,7 @@ std::vector<BigInt> snf_impl(Mat<T> A) {
     size_t t = 0;
     while (t < R && t < C) {
         while (true) {
+            if (budget && ++rounds > 4 * t + 16) throw Overflow();
             size_t pr = R, pc = C;
             for (size_t i = t; i < R; ++i) for (size_t j = t; j < C; ++j)
                 if (!zzero(A[i][j]) && (pr == R || zabsless(A[i][j], A[pr][pc]))) { pr = i; pc = j; }
@@ -100,13 +106,27 @@ std::vector<BigInt> snf_impl(Mat<T> A) {
     return finish_snf(d);
 }
 
-// invariant factors of an integer matrix (given as int64 entries)
+// invariant factors of an integer matrix (given as int64 entries): the classical algorithm in int64 while
+// its pivots stay small (sparse or nearly unimodular blocks), otherwise the modular algorithm (smith.hpp)
 inline std::vector<BigInt> invariant_factors(const Mat<int64_t>& A) {
-    try { return snf_impl<int64_t>(A); }
-    catch (Overflow&) {
+    if (A.empty() || A[0].empty()) return {};
+    // a block at least 16 x 16, mostly nonzero, with entries of 16 bits or more makes the classical algorithm grow its
+    // entries until it overflows: straight to the modular algorithm
+    size_t nz = 0; int64_t mx = 0;
+    for (auto& row : A) for (int64_t x : row) if (x) { ++nz; mx = std::max(mx, x < 0 ? (x == INT64_MIN ? INT64_MAX : -x) : x); }
+    const bool dense_large = std::min(A.size(), A[0].size()) >= 16 && 2 * nz >= A.size() * A[0].size() && mx >= (1 << 16);
+    if (!dense_large) {
+        try { return snf_impl<int64_t>(A, true); }
+        catch (Overflow&) {}
+    }
+    if (std::min(A.size(), A[0].size()) > 4) {
+        try { return smith_dense::invariant_factors(A); }
+        catch (const smith_dense::PrimeBudget&) {}  // unlucky primes: retain the exact classical fallback
+    }
+    {
         Mat<BigInt> B(A.size());
         for (size_t i = 0; i < A.size(); ++i) for (int64_t x : A[i]) B[i].push_back(BigInt(x));
-        return snf_impl<BigInt>(B);
+        return snf_impl<BigInt>(std::move(B));
     }
 }
 
@@ -196,7 +216,16 @@ inline GroupStructure quotient(const std::vector<std::vector<BigInt>>& S, const 
         for (auto& e : x) if (!e.is_zero()) throw std::runtime_error("zlin::quotient: B is not contained in S");
     }
     GroupStructure G;
-    std::vector<BigInt> d = m && !Bg.empty() ? snf_impl<BigInt>(Y) : std::vector<BigInt>();
+    std::vector<BigInt> d;
+    if (m && !Bg.empty()) {
+        bool small = true;                       // coordinates that fit in int64: the dispatching Smith form
+        for (auto& row : Y) for (auto& x : row) if (x.bits() > 62) { small = false; break; }
+        if (small) {
+            Mat<int64_t> Z(m, std::vector<int64_t>(Bg.size()));
+            for (size_t i = 0; i < m; ++i) for (size_t j = 0; j < Bg.size(); ++j) { int64_t v = (int64_t)Y[i][j].to_u64(); Z[i][j] = Y[i][j].neg ? -v : v; }
+            d = invariant_factors(Z);
+        } else d = snf_impl<BigInt>(Y);
+    }
     G.free_rank = m - d.size();
     for (auto& x : d) if (!(x == BigInt(1))) G.torsion.push_back(x);
     return G;

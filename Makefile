@@ -28,8 +28,8 @@ test-cubical: tests/t_cubical_morse.cpp tests/t_cubical_planar.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -Wall $(INC) tests/t_cubes.cpp -o t_cubes
 	./t_cubes 600
 
-# chain complexes over Z, simplicial sets, integral outputs, magnitude homology, Laurent coefficients
-test-chain: tests/t_chain.cpp tests/t_magnitude.cpp tests/t_laurent.cpp tests/t_howell.cpp $(HDR)
+# chain complexes over Z, simplicial sets, integral outputs, magnitude homology, Laurent coefficients, dense Smith forms
+test-chain: tests/t_chain.cpp tests/t_magnitude.cpp tests/t_laurent.cpp tests/t_howell.cpp tests/t_smith.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_chain.cpp -o t_chain
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_magnitude.cpp -o t_magnitude
 	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_laurent.cpp -o t_laurent
@@ -38,6 +38,8 @@ test-chain: tests/t_chain.cpp tests/t_magnitude.cpp tests/t_laurent.cpp tests/t_
 	./t_exact 2000
 	$(CXX) -std=c++17 -O2 -Wall -Wextra $(INC) tests/t_howell.cpp -o t_howell
 	./t_howell 2000
+	$(CXX) -std=c++17 -O2 -Wall -Wextra $(INC) tests/t_smith.cpp -o t_smith
+	./t_smith 1500
 
 # Cech / alpha filtrations in R^3 against a brute-force Cech complex over F_2, F_3 and Q (generic, lattice,
 # cospherical, coplanar, collinear and duplicated inputs), d o d = 0 over Z, invariances
@@ -87,4 +89,4 @@ examples: perseus
 	PERSEUS=$(CURDIR)/perseus sh examples/run_all.sh
 
 clean:
-	rm -f perseus t_cech_robust t_cech3 t_rips_components t_collapse_demand t_h1_classes t_h2_table t_live t_cubical_morse t_bitcol t_cubical_planar t_chain t_magnitude t_laurent t_exact t_howell t_pcgroup
+	rm -f perseus t_cech_robust t_cech3 t_rips_components t_collapse_demand t_h1_classes t_h2_table t_live t_cubical_morse t_bitcol t_cubical_planar t_chain t_magnitude t_laurent t_exact t_howell t_smith t_pcgroup

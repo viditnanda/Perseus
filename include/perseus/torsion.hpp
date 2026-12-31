@@ -193,6 +193,15 @@ inline bool ensure_ref(const Prepared& P, Cache& C, const Certificate& cert, con
 inline bool classify(const Prepared& P, const Certificate& cert, const Barcode& qbars, int kmax, int threads, bool keep0,
                      std::vector<BadPrime>& bad, Cache& C, std::string* diag = nullptr,
                      double budget_cpu = -1, const std::set<uint64_t>& skip = std::set<uint64_t>()) {
+    // The prepared residual complex has no record of cancelled pairs.
+    // The comparison below catches missing bars through P.D. Check the
+    // higher degrees too, or bar_diff would call every candidate bad.
+    for (int k = P.D + 1; k < (int)qbars.size(); ++k) {
+        if (!qbars[k].empty()) {
+            if (diag) *diag = "Q barcode extends above the residual complex";
+            return false;
+        }
+    }
     P.build_boundaries();
     kmax = std::min(kmax, P.D);
     std::map<uint64_t, std::set<int>> Dp;
