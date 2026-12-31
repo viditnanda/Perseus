@@ -7,9 +7,9 @@
 // which neighbours are earlier, so every block is one of finitely many "patterns" (subcomplexes of the
 // boundary of the d-cube).
 //
-// The gradient. Each pattern gets an acyclic matching on L(tau): a deterministic greedy pass, then, when it
-// leaves more critical cells than rank H_*(cl tau, A; F_2) (the minimum), an exact search over removal
-// orders. Every pattern met in 2D and 3D is perfect, and so is every pattern we have met in 4D; a pattern
+// The gradient. Each pattern gets an acyclic matching on L(tau): by elements (LocalCube::elements), then, when
+// that is not seen to be optimal, a deterministic greedy pass, and when this leaves more critical cells than
+// rank H_*(cl tau, A; F_2) (the minimum), an exact search over removal orders. Every pattern met in 2D and 3D is perfect, and so is every pattern we have met in 4D; a pattern
 // that is not costs only extra critical cells, never correctness. Matchings live inside blocks, so the
 // gradient is filtered, and the Morse complex is filtered chain-homotopy equivalent (over Z) to the cubical
 // complex. Barcodes therefore agree over every coefficient ring, and so does the bad-prime list. Positive-
@@ -64,7 +64,13 @@ struct M128 {
     M128& operator|=(const M128& o) { lo |= o.lo; hi |= o.hi; return *this; }
     bool operator==(const M128& o) const { return lo == o.lo && hi == o.hi; }
     bool any() const { return lo || hi; }
+    M128 operator&(const M128& o) const { M128 r; r.lo = lo & o.lo; r.hi = hi & o.hi; return r; }
+    M128 operator|(const M128& o) const { M128 r; r.lo = lo | o.lo; r.hi = hi | o.hi; return r; }
+    M128 operator~() const { M128 r; r.lo = ~lo; r.hi = ~hi; return r; }
 };
+
+inline M128 shl(const M128& m, int s) { M128 r; r.lo = m.lo << s; r.hi = m.hi << s | m.lo >> (64 - s); return r; }     // 0 < s < 64
+inline M128 shr(const M128& m, int s) { M128 r; r.hi = m.hi >> s; r.lo = m.lo >> s | m.hi << (64 - s); return r; }
 
 // one block's matching: for each cell of L, its local index, its mate code (0 critical, else 1 + 2*axis +
 // side: the mate is the cell at local offset +-1 along axis) and its order inside the block
@@ -81,9 +87,10 @@ public:
     std::vector<M128> facm, cofm;       // faces / cofaces of each cell as masks
     std::vector<int> off;               // off[i * d + a] in {-1, 0, 1}
     std::vector<int> posd;              // index of each cell among the cells of its dimension
-    M128 dmask[17];                     // the cells of each dimension
+    M128 dmask[17], all;                // the cells of each dimension, all cells
+    M128 digit[5][3]; int pw[5];        // the cells with offset -1, 0, 1 along an axis; 3^axis
     mutable std::vector<int> m1, m2, ordv, sq, sq2;   // scratch
-    long long exact_calls = 0, imperfect = 0;
+    long long exact_calls = 0, imperfect = 0, second = 0;
 
     explicit LocalCube(int d_) : d(d_) {
         n = 1; for (int i = 0; i < d; ++i) n *= 3;
@@ -92,6 +99,7 @@ public:
         for (int i = 0; i < n; ++i) { int r = i; for (int a = 0; a < d; ++a) { off[i * d + a] = r % 3 - 1; r /= 3; if (off[i * d + a] == 0) ++dim[i]; } }
         center = (n - 1) / 2;
         { int cnt[17] = {0}; posd.assign(n, 0); for (int i = 0; i < n; ++i) { posd[i] = cnt[dim[i]]++; dmask[dim[i]].set(i); } }
+        { int q = 1; for (int a = 0; a < d; ++a, q *= 3) { pw[a] = q; for (int i = 0; i < n; ++i) digit[a][off[i * d + a] + 1].set(i); } for (int i = 0; i < n; ++i) all.set(i); }
         int p3[16]; p3[0] = 1; for (int a = 1; a < d; ++a) p3[a] = 3 * p3[a - 1];
         for (int i = 0; i < n; ++i)
             for (int a = 0; a < d; ++a) if (off[i * d + a] == 0)
@@ -192,6 +200,31 @@ public:
         return crit;
     }
 
+    // Matching by elements. Write a cell as the simplex of the cross-polytope spanned by its nonzero offsets. For a convex set C
+    // of cells and a vertex x, match s with s + x whenever both lie in C. The rest falls into A = {s without x : s + x not in C},
+    // closed upwards in C, and B = {s with x : s - x not in C}, closed downwards; both are convex, so each is treated in the same
+    // way with a vertex of its own. No cell of A lies below one of B or of the matched part M, and M lies over the poset of the
+    // s - x, so A, then M by falling size of s - x, then B, is a reverse topological order of the modified Hasse diagram (the
+    // matching is acyclic; compare Jonsson, Simplicial Complexes of Graphs, Lemma 4.1). seq receives the cells in this order,
+    // the two cells of a pair next to each other, coface first. Returns the number of critical cells.
+    int elements(const M128& C, int8_t* code, uint8_t* seq, int& len) const {
+        const auto cnt = [](const M128& m) { return __builtin_popcountll(m.lo) + __builtin_popcountll(m.hi); };
+        const auto emit = [&](M128 m, auto&& f) { while (m.lo) { f(__builtin_ctzll(m.lo)); m.lo &= m.lo - 1; } while (m.hi) { f(64 + __builtin_ctzll(m.hi)); m.hi &= m.hi - 1; } };
+        int best = 0, bx = -1; M128 bc;
+        for (int a = d; a-- > 0;) {                        // the cofaces c = f +- 3^a of the matched pairs, for the vertices x = (a, -1), (a, +1)
+            const M128 mid = C & digit[a][1], u = shl(C & digit[a][0], pw[a]) & mid, v = shr(C & digit[a][2], pw[a]) & mid; const int nu = cnt(u), nv = cnt(v);
+            if (nu > best) { best = nu; bx = 2 * a; bc = u; }
+            if (nv > best) { best = nv; bx = 2 * a + 1; bc = v; }
+        }
+        if (bx < 0) { int n0 = 0; for (int q = 0; q <= d; ++q) emit(C & dmask[q], [&](int c) { code[c] = 0; seq[len++] = (uint8_t)c; ++n0; }); return n0; }
+        const int a = bx >> 1, o = bx & 1 ? pw[a] : -pw[a]; const M128 bf = bx & 1 ? shl(bc, pw[a]) : shr(bc, pw[a]), rest = C & ~(bc | bf);
+        const M128 B = rest & digit[a][bx & 1 ? 2 : 0], A = rest & ~B; int crit = 0;
+        if (A.any()) crit += elements(A, code, seq, len);
+        for (int q = 1; q <= d; ++q) emit(bc & dmask[q], [&](int c) { code[c] = (int8_t)(1 + bx); code[c + o] = (int8_t)(1 + (bx ^ 1)); seq[len++] = (uint8_t)c; seq[len++] = (uint8_t)(c + o); });
+        if (B.any()) crit += elements(B, code, seq, len);
+        return crit;
+    }
+
     // exact: can L be removed from the top with at most `budget` critical cells? fills mate on success
     bool exact(const M128& A, int budget, std::vector<int>& mate, long long cap) const {
         M128 full; for (int i = 0; i < n; ++i) if (!A.test(i)) full.set(i);
@@ -265,6 +298,16 @@ public:
     // bound for sum rank H_*(cl tau, A); otherwise the rank decides and, if needed, an exact search.
     Pattern solve(const M128& A, std::vector<PCell>& pool) {
         Pattern P;
+        {   // most patterns: one pass by elements, optimal when no two critical cells have consecutive dimensions
+            int8_t code[128]; uint8_t sq0[128]; int len = 0; const M128 L = all & ~A; const int nc = elements(L, code, sq0, len);
+            unsigned dm = 0; if (nc > 1) for (int t = 0; t < len; ++t) if (code[sq0[t]] == 0) dm |= 1u << dim[sq0[t]];
+            if (!(dm & (dm >> 1))) {
+                P.critical = P.minimum = (uint8_t)nc; P.start = (uint32_t)pool.size(); P.len = (uint16_t)len; pool.resize(P.start + len); PCell* q = pool.data() + P.start;
+                for (int t = 0; t < len; ++t) q[t] = {sq0[t], (uint8_t)code[sq0[t]], (uint8_t)t};
+                return P;
+            }
+            ++second;
+        }
         std::vector<int>& mate = m1; std::vector<int>& ord = ordv;
         std::vector<int>& seq = sq;
         int chi = 0, crit = greedy_top(A, mate, seq, chi);
@@ -324,31 +367,6 @@ public:
         std::vector<M128> ok; std::vector<int32_t> ov; ok.swap(keys); ov.swap(vals);
         keys.assign(sz, M128()); vals.assign(sz, -1); mask = sz - 1; used = 0;
         for (size_t i = 0; i < ok.size(); ++i) if (ov[i] >= 0) put(ok[i], ov[i]);
-    }
-};
-
-// position -> int64 scratch map, cleared in O(1) by a stamp; keeps its insertion list
-class PosMap {
-public:
-    PosMap() { grow(1 << 10); }
-    void reset() { if (++cur == 0) { std::fill(stamp.begin(), stamp.end(), 0); cur = 1; } list.clear(); }
-    // the slot of k, inserted with value 0 if absent (inserted = true)
-    int64_t& at(uint32_t k, bool& inserted) {
-        if (2 * (list.size() + 1) > key.size()) grow(key.size() * 2);
-        size_t i = h(k) & mask;
-        while (stamp[i] == cur) { if (key[i] == k) { inserted = false; return val[i]; } i = (i + 1) & mask; }
-        stamp[i] = cur; key[i] = k; val[i] = 0; list.push_back((uint32_t)i); inserted = true; return val[i];
-    }
-    size_t size() const { return list.size(); }
-    uint32_t key_of(size_t j) const { return key[list[j]]; }
-    int64_t val_of(size_t j) const { return val[list[j]]; }
-private:
-    std::vector<uint32_t> key, stamp, list; std::vector<int64_t> val; uint32_t cur = 1; size_t mask = 0;
-    static size_t h(uint32_t k) { return (size_t)((uint64_t)k * 0x9E3779B97F4A7C15ULL >> 20); }
-    void grow(size_t sz) {
-        std::vector<uint32_t> ok = key, os = stamp, ol = list; std::vector<int64_t> ov = val; uint32_t oc = cur;
-        key.assign(sz, 0); stamp.assign(sz, 0); val.assign(sz, 0); list.clear(); mask = sz - 1; cur = 1;
-        for (uint32_t j : ol) if (os[j] == oc) { bool ins; at(ok[j], ins) = ov[j]; }
     }
 };
 
@@ -430,15 +448,16 @@ public:
     // nonzero entries of delta_M^(k+1) delta_M^(k) over Z, over all pairs of stored degrees, on full columns recomputed
     // here (the stored ones leave out what prune() and the apparent pairs settle; check_columns compares those)
     long long check_dd() const {
-        long long bad = 0; std::vector<Item> heap; cubdmt::PosMap wt, res;
+        long long bad = 0; Flow F;
         for (int k = 1; k + 1 < (int)cols.size(); ++k) {
             if (cols[k].start.empty() || cols[k + 1].start.empty()) continue;
-            std::unordered_map<uint32_t, uint64_t> key; for (size_t i = 0; i < crit[k + 1].size(); ++i) key[crit[k + 1][i]] = ckey[k + 1][i];
-            for (size_t j = 0; j < crit[k].size(); ++j) {
-                flow(crit[k][j], ckey[k][j], heap, wt, res);
-                std::vector<std::pair<uint32_t, int64_t>> col; for (size_t i = 0; i < res.size(); ++i) col.push_back({res.key_of(i), res.val_of(i)});
-                std::unordered_map<uint32_t, int64_t> acc;
-                for (auto& e : col) { flow(e.first, key.at(e.first), heap, wt, res); for (size_t i = 0; i < res.size(); ++i) acc[res.key_of(i)] += e.second * res.val_of(i); }
+            std::vector<std::vector<std::pair<uint32_t, int64_t>>> D[2];
+            for (int h = 0; h < 2; ++h) {
+                const_cast<CubicalMorse*>(this)->path_tables(k + h); D[h].resize(crit[k + h].size());
+                for (size_t j = 0; j < crit[k + h].size(); ++j) { flow(crit[k + h][j], F); for (auto& x : F.out) D[h][j].push_back({first[x.first >> 8] + (uint32_t)(x.first & 0xFF), x.second}); }
+            }
+            for (auto& col : D[0]) {
+                std::unordered_map<uint32_t, int64_t> acc; for (auto& e : col) for (auto& f : D[1][e.first]) acc[f.first] += e.second * f.second;
                 for (auto& kv : acc) if (kv.second) ++bad;
             }
         }
@@ -451,6 +470,17 @@ public:
             const MCols& M = cols[k]; if (M.start.empty()) continue;
             for (size_t j = 0; j + 1 < M.start.size(); ++j)
                 for (uint64_t q = M.start[j]; q < M.start[j + 1]; ++q) if (!(ckey[k + 1][M.row[q]] > ckey[k][j])) ++bad;
+        }
+        return bad;
+    }
+    // Hadamard bounds that are not the sum of the largest column norms, min(columns, rows) of them (they back --mode fast)
+    long long check_bounds() const {
+        long long bad = 0;
+        for (int k = 1; k < (int)cols.size(); ++k) {
+            const MCols& M = cols[k]; if (M.start.empty()) continue;
+            std::vector<double> v; for (size_t j = 0; j + 1 < M.start.size(); ++j) { double n = 0; for (uint64_t q = M.start[j]; q < M.start[j + 1]; ++q) n += (double)M.coef[q] * (double)M.coef[q]; v.push_back(n > 0 ? 0.5 * std::log2(n) : 0); }
+            std::sort(v.rbegin(), v.rend()); double h = 0; for (size_t i = 0; i < std::min(v.size(), crit[k + 1].size()); ++i) h += v[i];
+            bad += M.hbits < h - 1e-6 * (1 + h);           // rows deleted after the norms were taken can only make the bound larger
         }
         return bad;
     }
@@ -526,7 +556,7 @@ public:
             if (!M.apparent[jj]) { todo.push_back((int32_t)jj); continue; }
             app.push_back({(int32_t)jj, 0, nullptr, conv(ring, M.coef[M.start[jj]])}); pivot[M.row[M.start[jj]]].store(&app.back(), std::memory_order_relaxed);
         }
-        struct Worker { std::deque<Ref> refs; std::vector<std::unique_ptr<Ent[]>> blocks; size_t used = 0, cap = 0; std::vector<int32_t> zeros; long long adds = 0; };
+        struct alignas(128) Worker { std::deque<Ref> refs; std::vector<std::unique_ptr<Ent[]>> blocks; size_t used = 0, cap = 0; std::vector<int32_t> zeros; long long adds = 0; };
         std::vector<Worker> W((size_t)nthreads); std::atomic<bool> stop{false};
         const size_t LONG = long_column_threshold(), step = 64;
         parallel_chunks((todo.size() + step - 1) / step, nthreads, [&](size_t ch, int th) {
@@ -798,12 +828,22 @@ private:
     std::vector<double> top;            // the input values, unpadded (zero-length bars need them)
     std::vector<cubdmt::Pattern> pats;
     std::vector<cubdmt::PCell> pool;    // the cells of each pattern, by local index
-    std::vector<uint16_t> ptab;         // pattern * nslot + slot[local index] -> mate code | order << 8, for the cells of
-    std::vector<uint8_t> slot; int nslot = 0;      // dimension >= 2: the ones V-paths look at (6 + 1 in 3D, 24 + 8 + 1 in 4D)
+    std::vector<uint8_t> top_code;      // the mate code of the voxel itself, by pattern
     int nloc = 0, center = 0;
     std::vector<uint8_t> loc_of;        // [e << d | S]: local index in the voxel b + shift[S] of the cell (b, e)
     std::vector<int64_t> loc_b; std::vector<uint8_t> loc_e;    // local cell l of the voxel t is (t + loc_b[l], loc_e[l])
     int64_t p3[16];
+    // What the V-paths read (flow()). For a degree k in 1..d-2 the paths run through k-cells u = (b, e), |e| = d - k, and their
+    // 2 (d - k) cofaces; the coface c = 2 q + s lies on side s along the q-th flat axis of u.
+    std::vector<uint64_t> vox;          // padded voxel -> order << 34 | pattern (bits 30..33 are left for the corner of u); absent: largest
+    std::vector<uint32_t> first;        // [k]: voxel order -> index of the block's first critical (k+1)-cell
+    std::vector<uint16_t> step;         // pattern * width + cell -> 0 (matched with a coface: the path ends), 0x8000 | rank among the
+    int width = 0;                      // block's critical cells of its dimension, or mate code << 8 | order in the block
+    struct Go { int32_t db; uint8_t e, back; int8_t sign; };    // the face f a (k+1)-cell is matched with: its b minus the block voxel,
+                                                                // its flat axes, the number of the matched coface seen from f, -[V(f) : f]
+    std::vector<Go> go;                 // [local index * 9 + mate code]
+    struct Around { int64_t at[8]; uint8_t cell[6][8]; uint8_t loc[6][8]; int8_t inc[6]; };
+    std::array<Around, 16> around;      // by e: voxel offsets of the corners; per coface and corner the column of step, the local index; [rho : u]
     long long imperfect_blocks_ = 0;
     std::vector<size_t> cnt_;
     std::vector<std::vector<uint32_t>> crit;                        // critical cells by dimension, filtration order
@@ -824,7 +864,6 @@ private:
     void tables(const cubdmt::LocalCube& lc) {
         nloc = lc.n; center = lc.center;
         p3[0] = 1; for (int i = 1; i < d; ++i) p3[i] = 3 * p3[i - 1];
-        slot.assign(nloc, 0xFF); nslot = 0; for (int l = 0; l < nloc; ++l) if (lc.dim[l] >= 2) slot[l] = (uint8_t)nslot++;
         loc_of.assign((size_t)1 << (2 * d), 0); loc_b.assign(nloc, 0); loc_e.assign(nloc, 0);
         for (int e = 0; e <= full; ++e) for (int S = 0; S <= full; ++S) {
             if (S & ~e) continue;
@@ -836,9 +875,7 @@ private:
             loc_e[l] |= (uint8_t)(1 << i); if (o < 0) loc_b[l] -= mt[i];
         }
     }
-    uint16_t local(uint32_t p, int l) const { return ptab[(size_t)p * nslot + slot[l]]; }      // dimension >= 2 only
-    uint16_t local_any(uint32_t p, int l) const {
-        if (d - __builtin_popcount(loc_e[l]) >= 2) return local(p, l);
+    uint16_t local(uint32_t p, int l) const {              // mate code | order << 8 of the cell l in the pattern p
         const cubdmt::PCell* c = &pool[pats[p].start]; while (c->loc != l) ++c;
         return (uint16_t)(c->code | c->ord << 8);
     }
@@ -850,7 +887,7 @@ private:
         int32_t best = ABSENT; int bs = 0;
         for (int S = e;; S = (S - 1) & e) { int32_t x = ord[b + shift[S]]; if (x < best) { best = x; bs = S; } if (S == 0) break; }
         if (best == ABSENT) return {-1, 0, 0, 0};
-        const int64_t t = b + shift[bs]; const int l = loc_of[(size_t)e << d | bs]; const uint16_t w = local_any(pid[t], l);
+        const int64_t t = b + shift[bs]; const int l = loc_of[(size_t)e << d | bs]; const uint16_t w = local(pid[t], l);
         return {t, l, (uint8_t)w, (uint8_t)(w >> 8)};
     }
     int64_t block_of(uint32_t c) const {                   // the block voxel of a cell that is present
@@ -958,7 +995,7 @@ private:
         for (int j = 0; j < nw * 4; ++j) for (int v = 0; v < 256; ++v) { cubdmt::M128 x; for (int q = 0; q < 8; ++q) if ((v >> q & 1) && 8 * j + q < nn) x |= nbup[8 * j + q]; TT[(size_t)j * 256 + v] = x; }
         // 1. number the distinct masks A, thread by thread
         const size_t nc = chunks_of(nr); std::vector<int> owner(nc, 0);
-        struct Local { cubdmt::PatternCache cache; std::vector<cubdmt::M128> masks; std::vector<uint32_t> remap; std::vector<size_t> uses; std::vector<std::vector<std::pair<uint64_t, uint32_t>>> found; };
+        struct alignas(128) Local { cubdmt::PatternCache cache; std::vector<cubdmt::M128> masks; std::vector<uint32_t> remap; std::vector<size_t> uses; std::vector<std::vector<std::pair<uint64_t, uint32_t>>> found; };
         std::vector<Local> loc((size_t)nthreads);
         parallel_chunks(nc, nthreads, [&](size_t c, int th) {
             owner[c] = th; Local& Lc = loc[th];
@@ -990,20 +1027,16 @@ private:
             Lc.remap.push_back((uint32_t)id);
         }
         const size_t P = masks.size(), pc = P < 64 && !thread_test() ? 1 : std::min<size_t>(P, (size_t)nthreads * 8);
-        pats.resize(P); std::vector<std::vector<cubdmt::PCell>> pools(pc); std::vector<long long> exact(pc, 0), imper(pc, 0);
+        pats.resize(P); std::vector<std::vector<cubdmt::PCell>> pools(pc); std::vector<long long> exact(pc, 0), imper(pc, 0); std::atomic<long long> sec{0};
         parallel_chunks(pc, nthreads, [&](size_t c, int) {
-            cubdmt::LocalCube mine(lc); mine.exact_calls = mine.imperfect = 0;
+            cubdmt::LocalCube mine(lc); mine.exact_calls = mine.imperfect = mine.second = 0;
             for (size_t p = P * c / pc; p < P * (c + 1) / pc; ++p) pats[p] = mine.solve(masks[p], pools[c]);
-            exact[c] = mine.exact_calls; imper[c] = mine.imperfect;
+            exact[c] = mine.exact_calls; imper[c] = mine.imperfect; sec += mine.second;
         });
         { size_t base = 0; for (size_t c = 0; c < pc; ++c) { for (size_t p = P * c / pc; p < P * (c + 1) / pc; ++p) pats[p].start += (uint32_t)base; base += pools[c].size(); }
           if (base >= (1ULL << 32)) throw std::runtime_error("cubical morse: too many patterns");
           pool.reserve(base); for (auto& v : pools) { pool.insert(pool.end(), v.begin(), v.end()); std::vector<cubdmt::PCell>().swap(v); } }
-        ptab.assign(P * (size_t)nslot, 0);
-        parallel_chunks(pc, nthreads, [&](size_t c, int) {
-            for (size_t p = P * c / pc; p < P * (c + 1) / pc; ++p) for (uint32_t q = pats[p].start; q < pats[p].start + pats[p].len; ++q)
-                if (slot[pool[q].loc] != 0xFF) ptab[p * nslot + slot[pool[q].loc]] = (uint16_t)(pool[q].code | pool[q].ord << 8);
-        });
+        top_code.resize(P); for (size_t p = 0; p < P; ++p) top_code[p] = (uint8_t)local((uint32_t)p, center);
         lap("matchings");
         // 3. final numbers; the critical cells
         for (auto& Lc : loc) { Lc.uses.assign(P, 0); Lc.found.assign(d + 1, {}); }
@@ -1036,7 +1069,7 @@ private:
         });
         if (dbg) {
             long long ex = 0, im = 0; for (size_t c = 0; c < pc; ++c) { ex += exact[c]; im += imper[c]; }
-            fprintf(stderr, "    [morse: %zu block patterns, %lld exact searches, %lld imperfect patterns, %lld imperfect blocks]\n", P, ex, im, imperfect_blocks_);
+            fprintf(stderr, "    [morse: %zu block patterns, %lld not settled by elements, %lld exact searches, %lld imperfect patterns, %lld imperfect blocks]\n", P, sec.load(), ex, im, imperfect_blocks_);
             fprintf(stderr, "    [morse: critical cells"); for (int k = 0; k <= d; ++k) fprintf(stderr, " %zu/%zu", crit[k].size(), cnt_[k]); fprintf(stderr, "]\n");
         }
     }
@@ -1095,7 +1128,7 @@ private:
             while (true) {
                 if (ord[t] == ABSENT) { r = VIRT; break; }
                 if ((r = memo[t].load(std::memory_order_relaxed)) != UNSET) break;
-                path.push_back(t); const uint8_t code = (uint8_t)local(pid[t], center);      // matched with a face: cross it
+                path.push_back(t); const uint8_t code = top_code[pid[t]];      // matched with a face: cross it
                 t += ((code - 1) & 1) ? mt[(code - 1) >> 1] : -mt[(code - 1) >> 1];
             }
             for (int64_t u : path) memo[u].store(r, std::memory_order_relaxed);
@@ -1130,43 +1163,35 @@ private:
     // the Morse coboundary of every critical k-cell that is still needed, 1 <= k <= min(dmax, d-2): integer sums over
     // ascending V-paths, accumulated in the order of the keys (which strictly increase along every path step)
     void morse_columns() {
-        cols.assign(d + 1, MCols());
+        cols.assign(d + 1, MCols()); auto T0 = std::chrono::steady_clock::now();
+        auto lap = [&](int k, const char* w) { if (!dbg) return; auto t = std::chrono::steady_clock::now(); fprintf(stderr, "      [columns of degree %d: %s %.3f s]\n", k, w, std::chrono::duration<double>(t - T0).count()); T0 = t; };
         const int kmax = std::min(dmax, d - 2);
         for (int k = 1; k <= kmax; ++k) {
             MCols& M = cols[k];
             const size_t nc = crit[k].size();
-            // name -> index of the critical (k+1)-cells still needed as rows; the others are simply not found
-            size_t alive = 0; for (size_t i = 0; i < crit[k + 1].size(); ++i) alive += !row_dead(k + 1, i);
-            size_t hm = 1; while (hm < 2 * alive + 2) hm *= 2;
-            std::vector<uint64_t> hash(hm, ~0ULL); --hm;
-            auto hx = [](uint32_t x) { return (size_t)((uint64_t)x * 0x9E3779B97F4A7C15ULL >> 24); };
-            for (size_t i = 0; i < crit[k + 1].size(); ++i) if (!row_dead(k + 1, i)) { size_t h = hx(crit[k + 1][i]) & hm; while (hash[h] != ~0ULL) h = (h + 1) & hm; hash[h] = (uint64_t)crit[k + 1][i] << 32 | (uint64_t)i; }
-            auto index = [&](uint32_t x) -> int32_t { size_t h = hx(x) & hm; while (hash[h] != ~0ULL) { if ((uint32_t)(hash[h] >> 32) == x) return (int32_t)(uint32_t)hash[h]; h = (h + 1) & hm; } return -1; };
+            path_tables(k);
             // the columns, computed in the order of the names (for locality), in pieces
             std::vector<uint32_t> todo;
             { std::vector<uint64_t> a; for (size_t j = 0; j < nc; ++j) if (!col_skip(k, j)) a.push_back((uint64_t)crit[k][j] << 32 | (uint64_t)j);
               radix(a, 32); todo.reserve(a.size()); for (uint64_t x : a) todo.push_back((uint32_t)x); }
             const size_t pieces = nthreads == 1 || (todo.size() < 64 && !thread_test()) ? 1 : std::min<size_t>(todo.size(), (size_t)nthreads * 32);
-            struct Piece { std::vector<int32_t> row; std::vector<int64_t> coef; std::vector<uint32_t> len; long long visited = 0; size_t maxreg = 0; };
+            lap(k, "tables");
+            struct alignas(128) Piece { std::vector<int32_t> row; std::vector<int64_t> coef; std::vector<uint32_t> len; long long visited = 0; size_t maxreg = 0; };
             std::vector<Piece> pc(pieces); std::vector<double> lognorm(nc, 0);
-            struct Scratch { std::vector<Item> heap; cubdmt::PosMap wt, res; std::vector<std::pair<int32_t, int64_t>> col; };
-            std::vector<Scratch> scr((size_t)nthreads);
+            std::vector<Flow> scr((size_t)nthreads);
             parallel_chunks(pieces, nthreads, [&](size_t c, int th) {
-                Piece& Q = pc[c]; Scratch& W = scr[th];
+                Piece& Q = pc[c]; Flow& W = scr[th];
                 for (size_t q = todo.size() * c / pieces; q < todo.size() * (c + 1) / pieces; ++q) {
-                    const uint32_t j = todo[q]; const size_t reg = flow(crit[k][j], ckey[k][j], W.heap, W.wt, W.res);
-                    Q.visited += (long long)reg; Q.maxreg = std::max(Q.maxreg, reg);
-                    W.col.clear(); double nrm = 0;
-                    for (size_t i = 0; i < W.res.size(); ++i) {
-                        const int64_t v = W.res.val_of(i); if (!v) continue;
-                        const int32_t r = index(W.res.key_of(i)); if (r < 0) continue;
-                        W.col.push_back({r, v}); nrm += (double)v * (double)v;
+                    const uint32_t j = todo[q]; const size_t reg = flow(crit[k][j], W), at = Q.row.size();
+                    Q.visited += (long long)reg; Q.maxreg = std::max(Q.maxreg, reg); double nrm = 0;
+                    for (const auto& x : W.out) {          // keys are sorted, hence so are the indices
+                        const uint32_t r = first[x.first >> 8] + (uint32_t)(x.first & 0xFF); if (row_dead(k + 1, r)) continue;
+                        Q.row.push_back((int32_t)r); Q.coef.push_back(x.second); nrm += (double)x.second * (double)x.second;
                     }
-                    std::sort(W.col.begin(), W.col.end());
-                    for (auto& e : W.col) { Q.row.push_back(e.first); Q.coef.push_back(e.second); }
-                    Q.len.push_back((uint32_t)W.col.size()); lognorm[j] = nrm > 0 ? 0.5 * std::log2(nrm) : 0;
+                    Q.len.push_back((uint32_t)(Q.row.size() - at)); lognorm[j] = nrm > 0 ? 0.5 * std::log2(nrm) : 0;
                 }
             });
+            lap(k, "paths");
             // filtration order
             M.start.assign(nc + 1, 0);
             for (size_t c = 0; c < pieces; ++c) for (size_t i = 0, q = todo.size() * c / pieces; i < pc[c].len.size(); ++i, ++q) M.start[todo[q] + 1] = pc[c].len[i];
@@ -1191,10 +1216,12 @@ private:
             }
             // Hadamard: every minor is at most the product of its columns' norms
             size_t mm = std::min(nc, crit[k + 1].size());
-            std::sort(lognorm.begin(), lognorm.end(), std::greater<double>());
+            if (mm < nc) std::nth_element(lognorm.begin(), lognorm.begin() + mm, lognorm.end(), std::greater<double>());
             for (size_t i = 0; i < mm; ++i) M.hbits += lognorm[i];
+            lap(k, "matrix");
             if (dbg) fprintf(stderr, "    [morse degree %d: %zu columns, %zu needed (%zu apparent), %zu entries, %lld path cells visited, largest region %zu]\n", k, nc, todo.size(), napp, M.row.size(), visited, maxreg);
         }
+        std::vector<uint64_t>().swap(vox); std::vector<uint16_t>().swap(step); std::vector<uint32_t>().swap(first);
     }
     // apparent pairs (on the integer matrix, hence in every ring): the oldest coface r of column j has coefficient +-1
     // and j is r's youngest face
@@ -1210,57 +1237,112 @@ private:
         }
         return napp;
     }
-    // One column: a heap of k-cells u on ascending paths, keyed by the partner rho = V(u) through which u was reached
-    // (sigma by itself). Along a step u -> rho' -> f the key of rho' exceeds that of V(u): in one block the modified
-    // Hasse diagram has rho' -> u -> V(u); otherwise rho' lies in a later block. Results by name in res.
-    struct Item { uint64_t key; uint32_t u, skip, slot; };    // slot: where u's weight sits in wt
-    size_t flow(uint32_t sigma, uint64_t skey, std::vector<Item>& heap, cubdmt::PosMap& wt, cubdmt::PosMap& res) const {
-        auto later = [](const Item& a, const Item& b) { return a.key > b.key; };
-        heap.clear(); wt.reset(); res.reset(); bool ins; size_t reg = 0;
-        wt.at(sigma, ins) = 1; heap.push_back({skey, sigma, 0xFFFFFFFFu, 0});
-        while (!heap.empty()) {
-            std::pop_heap(heap.begin(), heap.end(), later); const Item it = heap.back(); heap.pop_back(); ++reg;
-            const int64_t w = wt.val_of(it.slot); if (w == 0) continue;
-            const int64_t b = it.u >> d; const int e = (int)(it.u & full);
-            // the voxels around u as (order, S) in one word (order << d | S < 2^32 - 1, by supports()); absent ones last
-            uint32_t o[16]; for (int S = e;; S = (S - 1) & e) { const int32_t x = ord[b + shift[S]]; o[S] = x == ABSENT ? ~0u : (uint32_t)x << d | (uint32_t)S; if (S == 0) break; }
-            struct Coface { uint32_t rho, best; int64_t t; uint8_t i, s, l; } cf[8]; int ncf = 0;
-            for (int i = 0; i < d; ++i) {
-                if (!(e >> i & 1)) continue;
-                const int rest = e ^ (1 << i);
-                for (int s = 0; s < 2; ++s) {              // the coface rho = (b + s mt[i], rest) and its block
-                    const uint32_t rho = (it.u ^ (1u << i)) + (s ? (uint32_t)mt[i] << d : 0u); const int si = s << i;
-                    uint32_t best = ~0u; for (int S = rest;; S = (S - 1) & rest) { best = std::min(best, o[S | si]); if (S == 0) break; }
-                    if (rho == it.skip || best == ~0u) continue;
-                    const int S = (int)(best & (uint32_t)full); const int64_t t = b + shift[S];
-                    __builtin_prefetch(&pid[t]); cf[ncf++] = {rho, best >> d, t, (uint8_t)i, (uint8_t)s, loc_of[(size_t)rest << d | (S & rest)]};
+    // the tables of flow() for the columns of degree k; the voxel words are shared by all degrees. Freed by morse_columns().
+    void path_tables(int k) {
+        const int m = d - k; const size_t P = pats.size();
+        if (vox.empty()) {
+            const size_t nc = chunks_of(rows()); vox.assign((size_t)np, ((uint64_t)0x3FFFFFFF << 34) | (uint64_t)P);       // absent: the pattern without cells
+            parallel_chunks(nc, nthreads, [&](size_t c, int) {
+                for (size_t r = rows() * c / nc; r < rows() * (c + 1) / nc; ++r) { const int64_t t0 = row_start(r); for (int64_t t = t0; t < t0 + ntx[0]; ++t) if (ord[t] != ABSENT) vox[t] = (uint64_t)ord[t] << 34 | pid[t]; }
+            });
+        }
+        std::vector<uint8_t> num(nloc, 0xFF); width = 0;
+        for (int l = 0; l < nloc; ++l) if (d - __builtin_popcount(loc_e[l]) == k + 1) num[l] = (uint8_t)width++;
+        step.assign((P + 1) * (size_t)width, 0);
+        const size_t pc = P < 64 ? 1 : chunks_of(P);
+        parallel_chunks(pc, nthreads, [&](size_t c, int) {
+            for (size_t p = P * c / pc; p < P * (c + 1) / pc; ++p) {
+                const cubdmt::PCell* q0 = pool.data() + pats[p].start; const int len = pats[p].len;
+                for (int q = 0; q < len; ++q) {
+                    const cubdmt::PCell& x = q0[q]; if (num[x.loc] == 0xFF) continue;
+                    uint16_t& w = step[p * width + num[x.loc]];
+                    if (x.code) { if (!(loc_e[x.loc] >> ((x.code - 1) >> 1) & 1)) w = (uint16_t)(x.code << 8 | x.ord); }
+                    else { int r = 0; for (int i = 0; i < len; ++i) r += q0[i].code == 0 && num[q0[i].loc] != 0xFF && q0[i].ord < x.ord; w = (uint16_t)(0x8000 | r); }
                 }
             }
-            for (int q = 0; q < ncf; ++q) __builtin_prefetch(&ptab[(size_t)pid[cf[q].t] * nslot]);
-            {
-                for (int q = 0; q < ncf; ++q) {
-                    const uint32_t rho = cf[q].rho, best = cf[q].best; const int64_t t = cf[q].t; const int i = cf[q].i, s = cf[q].s, l = cf[q].l, rest = e ^ (1 << i);
-                    const uint16_t x = local(pid[t], l); const int code = x & 0xFF;
-                    const int64_t inc = incidence(it.u, i, s);
-                    if (code == 0) { add_ck(res.at(rho, ins), w * inc); continue; }
-                    const int ax = (code - 1) >> 1;
-                    if (rest >> ax & 1) continue;          // rho is matched with a coface: the path ends
-                    const int up = (code - 1) & 1; const uint32_t f = name(t, l + (int)(up ? p3[ax] : -p3[ax]));
-                    const int64_t add = -w * inc * incidence(f, ax, !up);      // rho = V(f) lies on the other side of f
-                    int64_t& fw = wt.at(f, ins);
-                    if (ins) { heap.push_back({(uint64_t)best << 8 | (uint64_t)(x >> 8), f, rho, (uint32_t)wt.size() - 1}); std::push_heap(heap.begin(), heap.end(), later); }
-                    add_ck(fw, add);
+        });
+        first.assign(nt, 0); { const auto& K = ckey[k + 1]; for (size_t i = K.size(); i-- > 0;) first[K[i] >> 8] = (uint32_t)i; }
+        for (int e = 0; e <= full; ++e) {
+            if (__builtin_popcount(e) != m) continue;
+            Around& A = around[e]; int ax[4], n = 0; for (int i = 0; i < d; ++i) if (e >> i & 1) ax[n++] = i;
+            for (int c = 0; c < 1 << m; ++c) {
+                int S = 0; for (int q = 0; q < m; ++q) if (c >> q & 1) S |= 1 << ax[q];
+                A.at[c] = shift[S];
+                for (int q = 0; q < m; ++q) for (int sd = 0; sd < 2; ++sd) {
+                    const int rest = e ^ (1 << ax[q]), l = loc_of[(size_t)rest << d | (S & rest)];
+                    A.loc[2 * q + sd][c] = (uint8_t)l; A.cell[2 * q + sd][c] = num[l]; A.inc[2 * q + sd] = (int8_t)incidence((uint32_t)e, ax[q], sd);
                 }
             }
         }
-        return reg;
+        go.assign((size_t)nloc * 9, Go());
+        for (int l = 0; l < nloc; ++l) if (num[l] != 0xFF) for (int code = 1; code <= 2 * d; ++code) {
+            const int a = (code - 1) >> 1, up = (code - 1) & 1; if (loc_e[l] >> a & 1) continue;
+            const int f = l + (int)(up ? p3[a] : -p3[a]); const uint32_t e = loc_e[f];
+            Go& g = go[(size_t)l * 9 + code]; g.db = (int32_t)loc_b[f]; g.e = (uint8_t)e;
+            g.back = (uint8_t)(2 * __builtin_popcount(e & ((1u << a) - 1)) + !up); g.sign = (int8_t)-incidence(e, a, !up);      // V(f) lies on the other side of f
+        }
+    }
+    // One column: the k-cells u on ascending paths from sigma, taken in the order of the keys of the partners rho = V(u) through
+    // which they were reached. Along a step u -> rho' -> f the key of rho' exceeds that of V(u): in one block the modified Hasse
+    // diagram has rho' -> u -> V(u); otherwise rho' lies in a later block. So all paths into u have arrived when u is taken, and
+    // they are recognised by their equal keys. The critical cells met go to out as (block order << 8 | rank, path sum), sorted.
+    // Heap items are key << SLOT | slot; an item that comes before the whole heap is taken without entering it.
+    struct alignas(128) Flow { struct Slot { int64_t w; uint32_t b; uint8_t e, back; }; std::vector<uint64_t> heap; std::vector<Slot> slot; std::vector<std::pair<uint64_t, int64_t>> out; };
+    size_t flow(uint32_t sigma, Flow& F) const { return __builtin_popcount(sigma & full) == 2 ? flow_<2>(sigma, F) : flow_<3>(sigma, F); }
+    template <int M> size_t flow_(uint32_t sigma, Flow& F) const {
+        const int SLOT = 26;                               // keys take at most 30 + 8 bits: voxel orders are below 2^30
+        std::vector<uint64_t>& H = F.heap; H.clear(); F.slot.clear(); F.out.clear(); size_t reg = 0; const int64_t lim = path_limit();
+        auto push = [&](uint64_t x) { size_t i = H.size(); H.push_back(x); while (i) { const size_t p = (i - 1) >> 1; if (H[p] <= x) break; H[i] = H[p]; i = p; } H[i] = x; };
+        auto pop = [&]() {
+            const uint64_t x = H.back(); H.pop_back(); const size_t n = H.size(); if (!n) return;
+            size_t i = 0, c = 1; for (; c + 1 < n; c = 2 * i + 1) { c += H[c + 1] < H[c]; H[i] = H[c]; i = c; }
+            if (c < n) { H[i] = H[c]; i = c; }
+            while (i) { const size_t p = (i - 1) >> 1; if (H[p] <= x) break; H[i] = H[p]; i = p; }
+            H[i] = x;
+        };
+        const uint64_t* V = vox.data(); const uint16_t* ST = step.data(); const size_t wd = (size_t)width;
+        typename Flow::Slot u{1, sigma >> d, (uint8_t)(sigma & full), 0xFF};
+        while (true) {
+            ++reg;
+            uint64_t next = ~0ULL;
+            if (u.w) {
+                const Around& A = around[u.e]; uint64_t o[1 << M], best[2 * M];
+                for (int c = 0; c < 1 << M; ++c) o[c] = V[u.b + A.at[c]] | (uint64_t)c << 30;
+                auto mn = [](uint64_t a, uint64_t b) { return a < b ? a : b; };
+                if constexpr (M == 2) { best[0] = mn(o[0], o[2]); best[1] = mn(o[1], o[3]); best[2] = mn(o[0], o[1]); best[3] = mn(o[2], o[3]); }
+                else {
+                    const uint64_t a = mn(o[0], o[1]), b = mn(o[2], o[3]), c = mn(o[4], o[5]), e = mn(o[6], o[7]);
+                    best[0] = mn(mn(o[0], o[2]), mn(o[4], o[6])); best[1] = mn(mn(o[1], o[3]), mn(o[5], o[7]));
+                    best[2] = mn(a, c); best[3] = mn(b, e); best[4] = mn(a, b); best[5] = mn(c, e);
+                }
+                uint16_t st[2 * M]; int todo[2 * M + 1], n = 0;
+                for (int c = 0; c < 2 * M; ++c) { st[c] = ST[(size_t)(best[c] & 0x3FFFFFFF) * wd + A.cell[c][best[c] >> 30 & 7]]; todo[n] = c; n += (st[c] != 0) & (c != u.back); }
+                for (int i = 0; i < n; ++i) {
+                    const int c = todo[i], corner = (int)(best[c] >> 30 & 7); const uint64_t key = best[c] >> 34 << 8 | (st[c] & 0xFF); const int64_t w = A.inc[c] < 0 ? -u.w : u.w;
+                    if (st[c] & 0x8000) { F.out.push_back({key, w}); continue; }
+                    const Go& g = go[(size_t)A.loc[c][corner] * 9 + (st[c] >> 8)];
+                    if (F.slot.size() >> SLOT) throw std::overflow_error("cubical morse: too many gradient paths");
+                    uint64_t x = key << SLOT | F.slot.size();
+                    F.slot.push_back({g.sign < 0 ? -w : w, (uint32_t)(u.b + A.at[corner] + g.db), g.e, g.back});
+                    if (x < next) std::swap(next, x);
+                    if (x != ~0ULL) push(x);
+                }
+            }
+            if (next == ~0ULL) { if (H.empty()) break; next = H[0]; pop(); }
+            else if (!H.empty() && H[0] < next) { const uint64_t x = H[0]; pop(); push(next); next = x; }
+            u = F.slot[next & ((1ULL << SLOT) - 1)];
+            while (!H.empty() && (H[0] ^ next) >> SLOT == 0) { add_ck(u.w, F.slot[H[0] & ((1ULL << SLOT) - 1)].w, lim); pop(); }
+        }
+        // merge the critical cells
+        auto& O = F.out; if (O.size() < 24) { for (size_t i = 1; i < O.size(); ++i) { auto x = O[i]; size_t j = i; for (; j && O[j - 1].first > x.first; --j) O[j] = O[j - 1]; O[j] = x; } } else std::sort(O.begin(), O.end());
+        size_t n = 0; for (size_t i = 0; i < O.size();) { auto x = O[i++]; while (i < O.size() && O[i].first == x.first) add_ck(x.second, O[i++].second, lim); if (x.second) O[n++] = x; }
+        O.resize(n); return reg;
     }
     // Path sums are kept within +-path_limit() (2^62 by default), so that every product with an incidence
     // +-1 and every sum of two of them is exact in int64. Beyond it the constructor throws
     // std::overflow_error, and CubicalBackend falls back to the classic engine (or, with --engine morse,
     // reports the error). The Q reduction itself is guarded separately (Q64 overflow -> QHyb, exact).
-    static void add_ck(int64_t& a, int64_t b) {
-        const int64_t lim = path_limit();
+    static void add_ck(int64_t& a, int64_t b, int64_t lim) {
         if (__builtin_add_overflow(a, b, &a) || a > lim || a < -lim) throw std::overflow_error("cubical morse: a gradient-path sum exceeds the int64 bound");
     }
 public:

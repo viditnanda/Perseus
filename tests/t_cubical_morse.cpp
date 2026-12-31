@@ -49,7 +49,7 @@ static void run_case(const CubicalGrid& G, int md, const std::string& tag0, int 
           check(ok, tag0 + ": lock-free reduction over " + nm);
       };
       lockfree(GF2(), GF2(), "F2"); lockfree(Mont<uint32_t, 1>({3}), Mont<uint32_t, 1>({3}), "F3"); lockfree(Mont<uint64_t, 1>({4611686018427387847ULL}), Mont<uint64_t, 1>({4611686018427387847ULL}), "F_p, 62 bits"); lockfree(Q64(), Q64(), "Q"); }
-    check(M.check_columns() == 0 && M.check_order() == 0 && M.check_dd() == 0, tag0 + ": Morse complex self-check");
+    check(M.check_columns() == 0 && M.check_order() == 0 && M.check_dd() == 0 && M.check_bounds() == 0, tag0 + ": Morse complex self-check");
     std::string tag = tag0 + " d=" + std::to_string(d) + " ext";
     for (auto e : G.ext) tag += " " + std::to_string(e);
     tag += " maxdim " + std::to_string(md) + " levels " + std::to_string(levels) + (absent ? " absent" : "");
@@ -72,9 +72,34 @@ static void run_case(const CubicalGrid& G, int md, const std::string& tag0, int 
     }
 }
 
+// The matching of one block, from the definition: every cell of L once, mates incident and mutual, keys rising from faces to
+// cofaces except inside a pair (which makes the matching acyclic), and as few critical cells as the homology of (cl tau, A) allows.
+static void block_patterns(int trials, std::mt19937_64& g) {
+    for (int d = 2; d <= 4; ++d) {
+        cubdmt::LocalCube lc(d); std::vector<cubdmt::PCell> pool; long long by_elements = 0;
+        for (int t = 0; t < trials; ++t) {
+            cubdmt::M128 A; const unsigned dens = 1 + (unsigned)(g() % 31);
+            for (int e = 0; e < lc.n; ++e) if (e != lc.center && g() % 32 < dens) A |= lc.up[e];
+            pool.clear(); const long long s0 = lc.second, i0 = lc.imperfect; const cubdmt::Pattern P = lc.solve(A, pool); by_elements += lc.second == s0;
+            std::vector<int> ord(lc.n, -1), mate(lc.n, -1); bool ok = P.len == pool.size(); int crit = 0, cells = 0;
+            for (int i = 0; i < lc.n; ++i) cells += !A.test(i);
+            for (auto& c : pool) { ok = ok && !A.test(c.loc) && ord[c.loc] < 0; ord[c.loc] = c.ord; int q = 1; for (int a = 0; a < (c.code - 1) / 2; ++a) q *= 3; if (c.code) mate[c.loc] = c.loc + ((c.code - 1) & 1 ? q : -q); else ++crit; }
+            ok = ok && (int)pool.size() == cells && crit == P.critical;
+            for (int c = 0; ok && c < lc.n; ++c) if (!A.test(c)) {
+                if (mate[c] >= 0) { bool inc = false; for (int f : lc.faces[c]) inc |= f == mate[c]; for (int f : lc.cofaces[c]) inc |= f == mate[c]; ok = inc && mate[mate[c]] == c; }
+                for (int f : lc.faces[c]) if (!A.test(f)) ok = ok && (mate[f] == c ? ord[c] < ord[f] : ord[f] < ord[c]);
+            }
+            check(ok, "block pattern " + std::to_string(t) + " d=" + std::to_string(d)); const int mn = lc.minimum(A);
+            check(P.minimum == mn && (crit == mn || lc.imperfect > i0), "block pattern " + std::to_string(t) + " d=" + std::to_string(d) + ": number of critical cells");
+        }
+        printf("d = %d: %lld of %d block patterns matched by elements\n", d, by_elements, trials);
+    }
+}
+
 int main(int argc, char** argv) {
     int trials = argc > 1 ? atoi(argv[1]) : 300;
     std::mt19937_64 g(argc > 2 ? atoll(argv[2]) : 1);
+    block_patterns(100 * trials, g);
     for (int t = 0; t < trials; ++t) {
         int d = 2 + (int)(g() % 3);
         CubicalGrid G;
