@@ -117,8 +117,10 @@
 ### Faster 3D and 4D cubical engine
 
 * The discrete-gradient engine runs on all cores (`--threads`, `threads=`), stores two words per voxel instead of one per cell, and skips the
-  parts of the Morse matrix that union-finds and visible pairs settle beforehand. Same barcodes, certificates and bad primes. On two threads it is 1.1–4.4× faster than CubicalRipser 0.1.0 on the README's 3D and 4D grids.
-* All cubical benchmarks re-measured against CubicalRipser 0.1.0 (14 Dec 2026), which is much faster than the version in the 6.1 tables.
+  parts of the Morse matrix that union-finds and visible pairs settle beforehand. Same barcodes, certificates and bad primes. On two threads it is 1.4–3.7× faster than CubicalRipser 0.1.1 on the README's 3D and 4D grids.
+* Block patterns are matched by elements, on bit masks, which also gives shorter gradient paths; the paths are walked without hash tables and
+  almost without branches; and threads no longer share cache lines (`docs/TECHNIQUES.md` §4.6). On 4D white noise this alone makes the engine 1.5–1.8 times faster.
+* All cubical benchmarks re-measured against CubicalRipser 0.1.1 (27 Dec 2026), which is much faster than the version in the 6.1 tables.
 
 ### Čech and alpha persistence in R^d (new)
 
