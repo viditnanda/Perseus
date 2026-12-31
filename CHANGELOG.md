@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Integral homology of dense residual blocks
+
+* **Dense Smith forms by modular methods**, with a proof (`include/perseus/smith.hpp`, `docs/TECHNIQUES.md` §5.3). When the classical
+  algorithm meets large pivots, it now hands the block to a modular algorithm: the rank and det of a nonsingular minor modulo many 21-bit
+  primes (floating-point elimination with delayed reduction), the rank proved through the Schur complement, two p-adic solves for the
+  large invariant factor, and Smith forms over Z/N for the rest. Rectangular and rank-deficient blocks are handled by the same steps
+  (Cauchy–Binet through the nonsingular minor). On the dense blocks of `bench/smith_dense.py`, 4.7 to 8.9 times faster than FLINT's `fmpz_mat_snf` from 100 × 100 up; the
+  334 × 334 block, which the old code had not finished after 600 s, now takes 0.48 s. `integral_homology` and `integral_image` keep their signatures.
+* **Barcodes from the Smith forms.** With `--integral` (Python: `integral=True`) on a chain complex whose residual cells are all born at
+  the same value, the barcode over Q and every F_p, and the bad primes, are read off the integral homology by universal coefficients
+  instead of being computed by the reduction over Q and its reruns. Same output; 63.9 s → 0.17 s on a 14,281-cell complex.
+* `make test-chain` runs `tests/t_smith.cpp` (Smith forms of U D V, answers known by construction).
+
 ### A drop-in for ripser.py (new)
 
 * `from perseus.compat import ripser, Rips` instead of `from ripser import ripser, Rips`: same arguments, same dictionary, same diagrams

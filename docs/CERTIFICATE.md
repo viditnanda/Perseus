@@ -208,13 +208,32 @@ duality in S². Three-dimensional inputs can have torsion: a (2,1) curve on the 
 ## 6. Chain complexes over Z, magnitude homology and Laurent coefficients
 
 **Integral outputs** (`--integral`, `--image`, `integral=True`, `image=(s, t)`). The integral homology of the whole
-complex and the image of H_*(K_s; Z) → H_*(K_t; Z) are exact: Smith forms and lattice quotients in int64 with
-overflow checks, repeated with bigints when a check fails. Nothing is random. They are computed on the residual
+complex and the image of H_*(K_s; Z) → H_*(K_t; Z) are exact. Smith forms of sparse or nearly unimodular blocks
+use the classical algorithm in int64 with overflow checks; other blocks use the modular algorithm of `smith.hpp`
+(`TECHNIQUES.md` 5.3), every step of which is proved: the rank from below by a nonzero minor mod p and from above
+by the vanishing of every bordered minor (Schur complement modulo primes whose product exceeds twice their
+Hadamard bound), det B by the Chinese remainder theorem against the Hadamard bound, each solve by an exact
+check B y = D b, and the rest by Smith forms over Z/N, which are reductions of the one over Z. Random right-hand
+sides only affect the running time. Lattice quotients use column echelon forms in int64, repeated with bigints when
+a check fails. They are computed on the residual
 complex of the algebraic Morse reduction (`TECHNIQUES.md` 5.2), which is filtered chain homotopy equivalent to
 the input over Z; the tests check on random complexes that the reduction changes neither the groups nor any
 image. The F_p barcodes of the bad primes are reruns over F_p of the primes the Q certificate found, so they
 carry the Q certificate's guarantee (and its seed, in fast mode). Primes that the certificate only knows as
 "every prime factor of N" get no separate barcode; their intervals are in `bad_primes` as before.
+
+**Every cell born at the same value.** With `--integral` (`integral=True`), if every residual cell is born at one
+value b, no reduction over Q runs. By universal coefficients, H_k(K; F_p) has dimension free_k + t_k(p) + t_{k−1}(p),
+where t_k(p) counts the torsion coefficients of H_k(K; Z) divisible by p, and H_k(K; Q) has dimension free_k. Every
+class is born at b, so the barcode over Q is free_k bars [b, ∞) in degree k, and over F_p it has t_k(p) + t_{k−1}(p)
+more. Zero-length bars, when asked for, number rank d_{k+1} over the field, which is rank_Z d_{k+1} − t_k(p) over F_p.
+So the bad primes are exactly the prime factors of the torsion coefficients in degrees up to maxdim, each first in
+the lowest degree that has one, with the intervals above. The certificate says `"mode": "proved"`, with arithmetic
+"derived from the integral homology", and has no pivot values. Torsion coefficients are put over a coprime base,
+and each base element is factored by trial division and Pollard–Brent; what is not split is reported as
+"every prime factor of N", which is exact here too, because every prime factor of a base element divides the same
+coefficients. The same holds for the F_p barcodes of the bad primes. `--torsion` and representative cycles still
+take the usual route.
 
 **Magnitude homology.** MH_{k,l}(G; Z) is computed exactly: the complexes are enumerated in full, reduced over Z
 by unit pairs, and the residual is put in Smith form. The torsion is exact, not inferred from ranks over fields.

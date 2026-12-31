@@ -4,6 +4,7 @@
 #include "perseus/rips_explicit.hpp"
 #include "perseus/rips_engine.hpp"
 #include "perseus/certify.hpp"
+#include "perseus/uniform.hpp"
 #include "perseus/collapse.hpp"
 #include "perseus/rips_components.hpp"
 #include "perseus/cubical_engine.hpp"
@@ -133,7 +134,7 @@ struct Opts {
 };
 
 // integral outputs for an explicit complex (computed on the given, possibly reduced, complex)
-struct IntegralSpec { const FilteredComplex* C = nullptr; };
+struct IntegralSpec { const FilteredComplex* C = nullptr; const std::vector<std::pair<int, double>>* zero = nullptr; };
 static std::string json_integral(const IntegralHomology& H) {
     std::string s = "[";
     for (size_t k = 0; k < H.free.size(); ++k) {
@@ -353,7 +354,18 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
     Barcode main_bars; Certificate cert; bool qmode = (coeff == "Q" || coeff == "q" || coeff == "0");
     const Prepared* prep = prepared_of(be);
     torsion::Cache tcache;
-    if (qmode) {
+    // every cell born at one value: with --integral the Smith forms determine the barcode over Q and over every F_p,
+    // and the bad primes, so the reduction over Q and the reruns are skipped (uniform.hpp)
+    std::unique_ptr<uniform::Derived> derived;
+    double ub = 0;
+    if (qmode && ispec.C && o.integral && !o.torsion && !o.cycles && !o.cocycles && uniform::births_uniform(*ispec.C, ub)) {
+        int md = o.maxdim >= 0 ? o.maxdim : std::max(0, ispec.C->max_dim());
+        try { derived.reset(new uniform::Derived(uniform::derive(*ispec.C, md, be.keep_zero_length, ispec.zero))); }
+        catch (std::exception&) { derived.reset(); }   // too large for dense Smith forms: the usual route
+    }
+    if (derived) {
+        main_bars = derived->bars(BigInt(0)); cert = derived->certificate();
+    } else if (qmode) {
         CertifyOptions co; co.threads = o.threads; co.classify = o.classify;
         co.mode = o.mode; co.seed = o.seed; co.target_log2 = -o.target;
         if (prep && o.classify_by != "rerun") {
@@ -376,7 +388,7 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
         int md = o.maxdim >= 0 ? o.maxdim : std::max(0, ispec.C->max_dim());
         try {
             if (o.integral) {
-                IntegralHomology H = integral_homology(*ispec.C, md);
+                IntegralHomology H = derived ? derived->H : integral_homology(*ispec.C, md);
                 ijson += ",\n  \"integral_homology\": " + json_integral(H);
                 itext += "integral homology of the whole complex:\n" + text_integral(H);
             }
@@ -390,7 +402,7 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
                 std::string fj;
                 for (auto& bp : cert.bad) {
                     if (bp.is_big) continue;
-                    Barcode b = run_field(be, bp.p, 0, be.maxdim(), nullptr).bars;
+                    Barcode b = derived ? derived->bars(BigInt::from_u64(bp.p)) : run_field(be, bp.p, 0, be.maxdim(), nullptr).bars;
                     fj += std::string(fj.empty() ? "" : ", ") + "\"" + std::to_string(bp.p) + "\": " + json_bars(b);
                     itext += "barcode over F_" + std::to_string(bp.p) + " (a bad prime):\n";
                     for (size_t k = 0; k < b.size(); ++k) { itext += "  degree " + std::to_string(k) + ":"; for (auto& x : b[k]) itext += " [" + fmt_num(x.birth) + "," + (std::isinf(x.death) ? std::string("inf") : fmt_num(x.death)) + ")"; itext += "\n"; }
@@ -448,7 +460,8 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
     }
     if (o.stats) {
         double tot = std::chrono::duration<double>(std::chrono::steady_clock::now() - T0).count();
-        if (qmode) fprintf(stderr, "  [solve %.3f s: Q run %.3f s, reconstruction %.3f s (%d lanes), classification %.3f s (%zu candidates)]\n",
+        if (derived) fprintf(stderr, "  [solve %.3f s: Smith forms %.3f s; barcodes over Q and F_p and the bad primes derived from them %.3f s]\n", tot, cert.t_q, cert.t_recon);
+        else if (qmode) fprintf(stderr, "  [solve %.3f s: Q run %.3f s, reconstruction %.3f s (%d lanes), classification %.3f s (%zu candidates)]\n",
                            tot, cert.t_q, cert.t_recon, cert.lanes, cert.t_classify, cert.candidates.size());
         else fprintf(stderr, "  [solve %.3f s: field run %.3f s]\n", tot, std::chrono::duration<double>(T1 - T0).count());
     }
@@ -976,7 +989,7 @@ int main(int argc, char** argv) {
             Prepared P(R.C);
             lap("reduce and prepare");
             ReducedBackend be(R, P, md, choose_direction(P, o.direction, md)); be.keep_zero_length = o.zero;
-            IntegralSpec ispec; ispec.C = &R.C;
+            IntegralSpec ispec; ispec.C = &R.C; ispec.zero = &R.zero;
             return solve(be, o, ispec);
         }
         Prepared P(in.complex);

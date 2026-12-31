@@ -96,6 +96,53 @@ inline void add_cycles(py::dict& res, Model& X, const Solved& r, const SolveOpts
     if (o.cocycles) add_chains(res, X, r, o.coc);
 }
 
+// the certificate of a Q run, as a dict
+inline py::dict cert_to_py(const Certificate& c) {
+    py::dict cert;
+    cert["mode"] = c.mode;
+    cert["proof"] = c.mode != "fast" && c.certified();
+    cert["barcode_certified"] = c.certified();
+    if (c.mode == "fast") {
+        cert["warning"] = "mode='fast': probabilistic, not a proof";
+        py::module_::import("warnings").attr("warn")("perseus: mode='fast' gives a probabilistic certificate, not a proof; "
+                                                      "the default (mode='proved') proves the barcode and the bad primes");
+    }
+    if (!c.note.empty()) cert["note"] = c.note;
+    if (c.mode == "fast") {
+        cert["log2_error_bound"] = std::isinf(c.log2_error) ? py::object(py::none()) : py::object(py::float_(c.log2_error));
+        cert["seed"] = c.seed; cert["seed_supplied"] = c.seed_user; cert["lanes"] = c.lanes; cert["retries"] = c.retries;
+        py::list mods; for (auto m : c.moduli) mods.append(py::int_(m)); cert["moduli"] = mods;
+    }
+    if (c.mode == "proved" || c.mode == "unimodular") cert["arithmetic"] = c.arithmetic;
+    cert["bad_primes_status"] = c.seed_user && c.barcode_ok ? "conditional on the supplied seed" : !c.candidates_complete() ? "incomplete" : (c.classified ? "complete" : "candidates only");
+    cert["complete"] = c.complete();
+    py::list vals;
+    py::object Fraction = py::module_::import("fractions").attr("Fraction");
+    for (auto& v : c.values) {
+        py::dict d; d["degree"] = v.k; d["birth"] = v.birth; d["death"] = v.death;
+        d["value"] = v.ok ? Fraction(bigint_to_py(v.num), bigint_to_py(v.den)) : py::none();
+        vals.append(d);
+    }
+    cert["nonunit_pivots"] = vals;
+    py::list cand; for (auto& kv : c.candidates) cand.append(py::int_(kv.first));
+    for (auto& kv : c.big_candidates) cand.append(bigint_to_py(kv.first));
+    cert["candidates"] = cand;
+    py::dict bad;
+    for (auto& b : c.bad) {
+        py::dict d; d["first_degree"] = b.k0; d["only_over_Fp"] = bars_to_py(b.only_p); d["only_over_Q"] = bars_to_py(b.only_q);
+        d["every_prime_factor_of"] = b.group;
+        d["probable_prime"] = b.is_big && !b.group && b.big.bits() > 64;
+        bad[b.is_big ? bigint_to_py(b.big) : py::object(py::int_(b.p))] = d;
+    }
+    cert["bad_primes"] = bad;
+    py::list unres; for (auto& u : c.unresolved) unres.append(bigint_to_py(u));
+    cert["unresolved_factors"] = unres;
+    cert["unreconstructed_pivots"] = c.unreconstructed;
+    py::dict secs; secs["Q"] = c.t_q; secs["factoring"] = c.t_recon; secs["classification"] = c.t_classify;
+    cert["seconds"] = secs;
+    return cert;
+}
+
 template <class B>
 inline py::dict solve(const B& be, const SolveOpts& o, Solved* keep = nullptr, const std::function<Barcode(uint64_t)>& pair = nullptr) {
     py::dict res;
@@ -117,48 +164,7 @@ inline py::dict solve(const B& be, const SolveOpts& o, Solved* keep = nullptr, c
         if (keep) { keep->cert = c; keep->bars = r.first.bars; keep->rational = true; }
         res["coefficients"] = "Q";
         res["barcode"] = bars_to_py(r.first.bars);
-        py::dict cert;
-        cert["mode"] = c.mode;
-        cert["proof"] = c.mode != "fast" && c.certified();
-        cert["barcode_certified"] = c.certified();
-        if (c.mode == "fast") {
-            cert["warning"] = "mode='fast': probabilistic, not a proof";
-            py::module_::import("warnings").attr("warn")("perseus: mode='fast' gives a probabilistic certificate, not a proof; "
-                                                          "the default (mode='proved') proves the barcode and the bad primes");
-        }
-        if (!c.note.empty()) cert["note"] = c.note;
-        if (c.mode == "fast") {
-            cert["log2_error_bound"] = std::isinf(c.log2_error) ? py::object(py::none()) : py::object(py::float_(c.log2_error));
-            cert["seed"] = c.seed; cert["seed_supplied"] = c.seed_user; cert["lanes"] = c.lanes; cert["retries"] = c.retries;
-            py::list mods; for (auto m : c.moduli) mods.append(py::int_(m)); cert["moduli"] = mods;
-        }
-        if (c.mode == "proved" || c.mode == "unimodular") cert["arithmetic"] = c.arithmetic;
-        cert["bad_primes_status"] = c.seed_user && c.barcode_ok ? "conditional on the supplied seed" : !c.candidates_complete() ? "incomplete" : (c.classified ? "complete" : "candidates only");
-        cert["complete"] = c.complete();
-        py::list vals;
-        py::object Fraction = py::module_::import("fractions").attr("Fraction");
-        for (auto& v : c.values) {
-            py::dict d; d["degree"] = v.k; d["birth"] = v.birth; d["death"] = v.death;
-            d["value"] = v.ok ? Fraction(bigint_to_py(v.num), bigint_to_py(v.den)) : py::none();
-            vals.append(d);
-        }
-        cert["nonunit_pivots"] = vals;
-        py::list cand; for (auto& kv : c.candidates) cand.append(py::int_(kv.first));
-        for (auto& kv : c.big_candidates) cand.append(bigint_to_py(kv.first));
-        cert["candidates"] = cand;
-        py::dict bad;
-        for (auto& b : c.bad) {
-            py::dict d; d["first_degree"] = b.k0; d["only_over_Fp"] = bars_to_py(b.only_p); d["only_over_Q"] = bars_to_py(b.only_q);
-            d["every_prime_factor_of"] = b.group;
-            d["probable_prime"] = b.is_big && !b.group && b.big.bits() > 64;
-            bad[b.is_big ? bigint_to_py(b.big) : py::object(py::int_(b.p))] = d;
-        }
-        cert["bad_primes"] = bad;
-        py::list unres; for (auto& u : c.unresolved) unres.append(bigint_to_py(u));
-        cert["unresolved_factors"] = unres;
-        cert["unreconstructed_pivots"] = c.unreconstructed;
-        py::dict secs; secs["Q"] = c.t_q; secs["factoring"] = c.t_recon; secs["classification"] = c.t_classify;
-        cert["seconds"] = secs;
+        py::dict cert = cert_to_py(c);
         res["certificate"] = cert;
         if (o.torsion) {
             if (!prep) throw std::invalid_argument("torsion=True: explicit complexes only");

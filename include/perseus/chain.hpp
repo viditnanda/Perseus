@@ -216,6 +216,7 @@ inline ReducedComplex algebraic_morse(const FilteredComplex& C) {
 struct IntegralHomology {                       // per degree: H_k = Z^free + sum Z/torsion
     std::vector<size_t> free;
     std::vector<std::vector<BigInt>> torsion;
+    std::vector<size_t> rank;                   // rank of d_{k+1}, the boundary from degree k + 1 to k (integral_homology only)
 };
 
 namespace detail {
@@ -257,6 +258,7 @@ inline IntegralHomology integral_homology(const FilteredComplex& C, int maxdim, 
         size_t rk = rank[k], rk1 = k + 1 < (int)rank.size() ? rank[k + 1] : 0;
         H.free.push_back(nk - rk - rk1);
         H.torsion.push_back(k + 1 < (int)tors.size() ? tors[k + 1] : std::vector<BigInt>());
+        H.rank.push_back(rk1);
     }
     return H;
 }
