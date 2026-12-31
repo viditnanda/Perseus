@@ -226,13 +226,15 @@ carry the Q certificate's guarantee (and its seed, in fast mode). Primes that th
 value b, no reduction over Q runs. By universal coefficients, H_k(K; F_p) has dimension free_k + t_k(p) + t_{k−1}(p),
 where t_k(p) counts the torsion coefficients of H_k(K; Z) divisible by p, and H_k(K; Q) has dimension free_k. Every
 class is born at b, so the barcode over Q is free_k bars [b, ∞) in degree k, and over F_p it has t_k(p) + t_{k−1}(p)
-more. Zero-length bars, when asked for, number rank d_{k+1} over the field, which is rank_Z d_{k+1} − t_k(p) over F_p.
+more. Within the residual complex the zero-length bars in degree k number rank d_{k+1} over the field, which is rank_Z d_{k+1} − t_k(p) over F_p.
+Each cancelled Morse pair contributes one additional zero-length bar at its original degree and birth
+over every field, even if the residual complex has smaller dimension.
 So the bad primes are exactly the prime factors of the torsion coefficients in degrees up to maxdim, each first in
 the lowest degree that has one, with the intervals above. The certificate says `"mode": "proved"`, with arithmetic
 "derived from the integral homology", and has no pivot values. Torsion coefficients are put over a coprime base,
 and each base element is factored by trial division and Pollard–Brent; what is not split is reported as
 "every prime factor of N", which is exact here too, because every prime factor of a base element divides the same
-coefficients. The same holds for the F_p barcodes of the bad primes. `--torsion` and representative cycles still
+coefficients. The same holds for the F_p barcodes of the bad primes. `--no-classify`, `--torsion` and representative cycles still
 take the usual route.
 
 **Magnitude homology.** MH_{k,l}(G; Z) is computed exactly: the complexes are enumerated in full, reduced over Z

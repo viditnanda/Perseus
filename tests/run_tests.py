@@ -359,6 +359,25 @@ FIX = os.path.join(HERE, "fixtures")
 M4 = [2147483579, 2147483587, 2147483629, 2147483647]
 M1 = [2, 3, 5, 7, 4909, 294719631262177595678027596519]
 def section_F():
+    # The residual complex is concentrated in degrees 0 and 1. The cancelled
+    # pair in degrees 2 and 3 still contributes a zero bar at its own birth.
+    path = os.path.join(TMP, "uniform.cells")
+    with open(path, "w") as f:
+        f.write("0 0\n1 0 0 2\n2 7\n3 7 2 1\n")
+    args = ["cells", path, "--zero-length"]
+    _, j = perseus_json(args + ["--integral"])
+    check("F uniform cancelled pair over Q", j["barcode"] == [[[0, 0]], [], [[7, 7]], []])
+    check("F uniform cancelled pair over F2",
+          j["bad_prime_barcodes"]["2"] == [[[0, None]], [[0, None]], [[7, 7]], []])
+    _, unclassified = perseus_json(args + ["--integral", "--no-classify"])
+    check("F uniform no classification", unclassified["bad_primes_status"] == "candidates only")
+
+    # The column (2,3) is primitive. A pivot divisible by 3 is only a
+    # candidate, and the high cancelled pair is present over every field.
+    with open(path, "w") as f:
+        f.write("0 2\n0 2\n1 2 0 2 1 3\n2 7\n3 7 3 1\n")
+    _, sweep = perseus_json(args + ["--classify-by", "sweep"])
+    check("F cancelled pair causes no spurious bad prime", sweep["bad_primes"] == [])
     cases = [("cells", "crt_alias_0.cells", M4), ("cells", "crt_alias_1.cells", M1),
              ("cells", "crt_unit_0.cells", M4), ("cells", "crt_unit_1.cells", M1),
              ("simplices", "crt_unit_0.simplices", M4), ("simplices", "crt_unit_1.simplices", M1),

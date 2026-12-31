@@ -358,8 +358,9 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
     // and the bad primes, so the reduction over Q and the reruns are skipped (uniform.hpp)
     std::unique_ptr<uniform::Derived> derived;
     double ub = 0;
-    if (qmode && ispec.C && o.integral && !o.torsion && !o.cycles && !o.cocycles && uniform::births_uniform(*ispec.C, ub)) {
-        int md = o.maxdim >= 0 ? o.maxdim : std::max(0, ispec.C->max_dim());
+    if (qmode && o.classify && ispec.C && o.integral && !o.torsion && !o.cycles && !o.cocycles && uniform::births_uniform(*ispec.C, ub)) {
+        // A cancelled pair may lie above the dimension of the residual complex.
+        int md = o.maxdim >= 0 ? o.maxdim : std::max(0, be.maxdim());
         try { derived.reset(new uniform::Derived(uniform::derive(*ispec.C, md, be.keep_zero_length, ispec.zero))); }
         catch (std::exception&) { derived.reset(); }   // too large for dense Smith forms: the usual route
     }
@@ -454,7 +455,7 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
     if (!itext.empty()) fputs(itext.c_str(), stderr);
     for (uint64_t p : o.fp) {
         if (!is_prime64(p)) { fprintf(stderr, "--fp: %llu is not a prime\n", (unsigned long long)p); continue; }
-        Barcode b = run_field(be, p, 0, be.maxdim(), nullptr).bars;
+        Barcode b = derived ? derived->bars(BigInt::from_u64(p)) : run_field(be, p, 0, be.maxdim(), nullptr).bars;
         if (!o.prefix.empty()) write_files(o.prefix + "_F" + std::to_string(p), b);
         else { printf("# coefficients F_%llu\n", (unsigned long long)p); print_ripser(stdout, b); }
     }

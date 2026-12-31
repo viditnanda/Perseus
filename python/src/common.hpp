@@ -41,6 +41,10 @@ struct SolveOpts {
     bool cycles = false, cocycles = false; cycles::Request cyc, coc;      // which of the two, and in which degrees
     bool any_cycles() const { return cycles || cocycles; }
 };
+inline void validate_classification(const SolveOpts& o) {
+    if (o.classify_by != "auto" && o.classify_by != "sweep" && o.classify_by != "rerun") throw std::invalid_argument("classify_by must be 'auto', 'sweep' or 'rerun'");
+}
+
 inline SolveOpts make_opts(py::object coeff, bool classify, int threads, std::vector<uint64_t> fp, std::string mode, py::object seed, double target) {
     SolveOpts o; o.coeff = py::str(coeff).cast<std::string>(); o.classify = classify; o.threads = threads; o.fp = std::move(fp);
     if (mode != "auto" && mode != "fast" && mode != "proved") throw std::invalid_argument("mode must be 'auto', 'fast' or 'proved'");
@@ -152,7 +156,7 @@ inline py::dict solve(const B& be, const SolveOpts& o, Solved* keep = nullptr, c
         CertifyOptions co; co.threads = threads; co.classify = o.classify; co.mode = o.mode; co.seed = o.seed; co.target_log2 = -o.target;
         const Prepared* prep = prepared_of(be);
         torsion::Cache tcache;
-        if (o.classify_by != "auto" && o.classify_by != "sweep" && o.classify_by != "rerun") throw std::invalid_argument("classify_by must be 'auto', 'sweep' or 'rerun'");
+        validate_classification(o);
         if (prep && o.classify_by != "rerun") {
             co.sweep_policy = o.classify_by == "sweep" ? "sweep" : "auto";
             co.sweep = [&](const Certificate& c, const Barcode& qb, int kmax, double budget, const std::set<uint64_t>& skip, std::vector<BadPrime>& bad, std::string& diag) {

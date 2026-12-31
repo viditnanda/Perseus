@@ -47,7 +47,8 @@ py::dict solve_chain(FilteredComplex C, int maxdim, bool zero_length, const std:
     // and the bad primes, so the reduction over Q and its reruns are skipped (perseus/uniform.hpp)
     std::unique_ptr<uniform::Derived> U;
     double ub = 0;
-    if (integral && qmode && !o.torsion && uniform::births_uniform(R.C, ub)) {
+    if (integral && qmode && o.classify && !o.torsion && uniform::births_uniform(R.C, ub)) {
+        validate_classification(o);
         py::gil_scoped_release nogil;
         try { U.reset(new uniform::Derived(uniform::derive(R.C, md_, zero_length, &R.zero))); } catch (std::exception&) { U.reset(); }
     }

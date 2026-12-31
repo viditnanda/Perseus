@@ -97,7 +97,9 @@ struct Derived {
 // C: the (residual) complex, all births equal; zero: the cancelled pairs of the reduction that produced it
 inline Derived derive(const FilteredComplex& C, int maxdim, bool keep_zero, const std::vector<std::pair<int, double>>* zero = nullptr) {
     auto t0 = std::chrono::steady_clock::now();
-    Derived D; births_uniform(C, D.b); D.maxdim = maxdim; D.keep_zero = keep_zero;
+    Derived D;
+    if (!births_uniform(C, D.b)) throw std::invalid_argument("uniform barcode requires equal births");
+    D.maxdim = maxdim; D.keep_zero = keep_zero;
     D.H = integral_homology(C, maxdim);
     if (zero) D.zero = *zero;
     D.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

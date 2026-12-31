@@ -8,7 +8,7 @@
 //     over Z; so rank A >= r = |I|.
 //  2. Solves (Dixon's p-adic lifting, checked exactly): x = B^{-1} b and y = c^T B^{-1} for random b, c. The
 //     lcm D of the denominators of x is the order of b in coker B, so D | s_r(B); likewise for y.
-//  3. Elimination modulo many primes p < 2^21 at once (eight per SIMD vector, doubles, delayed reduction), in
+//  3. Elimination modulo successive primes p < 2^21 (SIMD within each matrix, delayed reduction), in
 //     the fixed pivot order of step 1: det B mod p and, when r < min(m, n), the Schur complement of B. Its
 //     entries are det B^{-1} times the minors of A that border B; once the primes multiply past twice their
 //     Hadamard bound, all of them vanish, so rank A = r. With D | det B the primes need only exceed the
@@ -143,14 +143,32 @@ inline Profile rank_profile(const IMat& A, int64_t p) {
     return P;
 }
 
-// ---- Hadamard bounds (log2) -----------------------------------------------------------------------------------
-inline double log2_norm(const IMat& A, const std::vector<size_t>& rows, size_t col) {   // log2 of the Euclidean norm
-    long double s = 0; for (size_t i : rows) { long double v = (long double)A[i][col]; s += v * v; }
-    return s > 0 ? 0.5 * (double)std::log2(s) : -1e300;
-}
-inline double log2_rnorm(const IMat& A, size_t row, const std::vector<size_t>& cols) {
-    long double s = 0; for (size_t j : cols) { long double v = (long double)A[row][j]; s += v * v; }
-    return s > 0 ? 0.5 * (double)std::log2(s) : -1e300;
+// Squared Hadamard bounds. Keep the proof independent of rounding in log2.
+// Accumulate each squared norm in 128 bits plus a count of wraps.
+inline BigInt hadamard_squared(const IMat& A, size_t r, bool border) {
+    auto bound = [&](bool rows) {
+        const size_t m = rows ? A.size() : A[0].size(), n = rows ? A[0].size() : A.size();
+        BigInt product(1), extra(0);
+        for (size_t i = 0; i < (border ? m : r); ++i) {
+            unsigned __int128 sum = 0;
+            uint64_t wraps = 0;
+            for (size_t j = 0; j < (border ? n : r); ++j) {
+                i128 x = rows ? A[i][j] : A[j][i];
+                auto prev = sum;
+                sum += (unsigned __int128)(x * x);
+                wraps += sum < prev;
+            }
+            BigInt norm;
+            for (int k = 0; k < 4; ++k) { norm.a.push_back((uint32_t)sum); sum >>= 32; }
+            norm.a.push_back((uint32_t)wraps);
+            norm.a.push_back((uint32_t)(wraps >> 32));
+            norm.trim();
+            if (i < r) product = product * norm;
+            else if (extra < norm) extra = norm;
+        }
+        return border ? product * extra : product;
+    };
+    return std::min(bound(true), bound(false));
 }
 
 // ---- elimination modulo one prime p < 2^21 in the fixed pivot order ------------------------------------------
@@ -605,15 +623,16 @@ inline int valuation(BigInt x, const BigInt& b) {
 
 // how often the rarer paths ran (for tests)
 struct Counters { long splits = 0, contents = 0, big_smooth = 0, fallbacks = 0, rank_retries = 0, solve_retries = 0; };
-inline Counters& counters() { static Counters c; return c; }
+inline Counters& counters() { static thread_local Counters c; return c; }
 
-// One branch of the computation: the modulus left (a divisor of the original) and the diagonal so far, each entry a
+// One branch of the computation: the modulus on entry (a divisor of the original) and the diagonal so far, each entry a
 // divisor of the original modulus, 0 for "0 modulo it". Branches arise when N is split into coprime parts; a prime
-// of the original modulus is described by the branch whose `part` it divides (by any branch if none).
+// is described by the first branch whose `part` it divides (children precede parents).
 struct Branch { BigInt part; std::vector<BigInt> diag; };
 
 inline void local_snf_branch(std::vector<std::vector<BigInt>> X, size_t t, BigInt N, BigInt scale, std::vector<BigInt> diag, std::vector<Branch>& out) {
     const size_t m = X.size(), n = m ? X[0].size() : 0, K = std::min(m, n);
+    const BigInt initial = N;
     while (t < K) {
         if (N == BigInt(1)) break;                       // everything left is 0 modulo 1
         size_t pr = m, pc = n; bool nonzero = false;
@@ -644,7 +663,10 @@ inline void local_snf_branch(std::vector<std::vector<BigInt>> X, size_t t, BigIn
                 for (size_t i = t; i < m; ++i) for (size_t j = t; j < n; ++j) Y[i][j] = nmod(Y[i][j], Np);
                 local_snf_branch(std::move(Y), t, Np, scale, diag, out);
             }
-            return;
+            // Content division may already have exhausted some prime powers.
+            // Their remaining entries are zero. Keep this prefix for those primes,
+            // after the children that describe the still active prime powers.
+            break;
         }
         std::swap(X[t], X[pr]);
         if (pc != t) for (size_t i = 0; i < m; ++i) std::swap(X[i][t], X[i][pc]);
@@ -660,7 +682,7 @@ inline void local_snf_branch(std::vector<std::vector<BigInt>> X, size_t t, BigIn
         ++t;
     }
     while (diag.size() < K) diag.push_back(BigInt(0));
-    out.push_back({N, std::move(diag)});
+    out.push_back({initial, std::move(diag)});
 }
 
 // invariant factors of A over Z/N as divisors of N, ascending (N for an invariant factor that is 0 modulo N)
@@ -677,8 +699,9 @@ inline std::vector<BigInt> local_snf(const IMat& A, const BigInt& N) {
     for (auto& b : base) {
         int vN = valuation(N, b);
         if (vN == 0) continue;
-        const Branch* own = &br[0];
+        const Branch* own = nullptr;
         for (auto& B : br) if (!(gcd(B.part, b) == BigInt(1))) { own = &B; break; }
+        if (!own) throw std::logic_error("smith: missing local Smith branch");
         std::vector<int> ex;
         for (auto& d : own->diag) ex.push_back(d.is_zero() ? vN : std::min(vN, valuation(d, b)));
         std::sort(ex.begin(), ex.end());
@@ -688,6 +711,8 @@ inline std::vector<BigInt> local_snf(const IMat& A, const BigInt& N) {
 }
 
 // ---- the driver --------------------------------------------------------------------------------------------------
+struct PrimeBudget : std::runtime_error { using std::runtime_error::runtime_error; };
+
 struct Stats {
     size_t m = 0, n = 0, r = 0; int primes = 0, lanes_failed = 0, solve_steps = 0, attempts = 0, retries = 0;
     double t_profile = 0, t_solve = 0, t_det = 0, t_rough = 0, t_local = 0, t_total = 0;
@@ -724,11 +749,8 @@ inline std::vector<BigInt> invariant_factors(const IMat& A, Stats* st = nullptr)
         IMat B(r, std::vector<int64_t>(r));
         for (size_t i = 0; i < r; ++i) for (size_t j = 0; j < r; ++j) B[i][j] = P[i][j];
         const bool schur = r < m && r < n, do_col = m > r || n == r, do_row = n > r;
-        std::vector<size_t> Ir(r), Jr(r); std::iota(Ir.begin(), Ir.end(), 0); std::iota(Jr.begin(), Jr.end(), 0);
-        double hc = 0, hr = 0;
-        for (size_t j = 0; j < r; ++j) hc += log2_norm(B, Ir, j);
-        for (size_t i = 0; i < r; ++i) hr += log2_rnorm(B, i, Jr);
-        const double HB = std::min(hc, hr) * (1 + 1e-12) + 1e-6;
+        const BigInt det_bound = hadamard_squared(B, r, false);
+        const double HB = 0.5 * det_bound.bits();  // timing statistics and solve schedule only
         S.hadamard_bits = HB;
         // 2. solves modulo a prime from the bottom of the lane range (the det primes come from the top)
         t0 = std::chrono::steady_clock::now();
@@ -746,32 +768,27 @@ inline std::vector<BigInt> invariant_factors(const IMat& A, Stats* st = nullptr)
         S.t_solve += secs_since(t0);
         // 3. det B / Dd modulo primes, and the Schur complement
         t0 = std::chrono::steady_clock::now();
-        double target = HB - (double)(Dd.bits() - 1) + 2;
-        if (schur) {
-            std::vector<size_t> all_r(m); std::iota(all_r.begin(), all_r.end(), 0);
-            double bc = 0, mc = -1e300, br = 0, mr = -1e300;
-            for (size_t j = 0; j < n; ++j) { double v = log2_norm(P, all_r, j); if (j < r) bc += v; else mc = std::max(mc, v); }
-            std::vector<size_t> all_c(n); std::iota(all_c.begin(), all_c.end(), 0);
-            for (size_t i = 0; i < m; ++i) { double v = log2_rnorm(P, i, all_c); if (i < r) br += v; else mr = std::max(mr, v); }
-            double hb = std::min(bc + mc, br + mr) * (1 + 1e-12) + 1e-6;
-            target = std::max(target, hb + 2);
-        }
+        // A product M with at least 'need' bits satisfies (M Dd)^2 > 4 det_bound.
+        // The same test without Dd proves vanishing of the bordered minors.
+        size_t need = (det_bound.bits() + 3) / 2 + 1;
+        need -= std::min(need - 1, Dd.bits() - 1);
+        if (schur) need = std::max(need, (hadamard_squared(P, r, true).bits() + 3) / 2 + 1);
         std::vector<uint64_t> res, mods;
-        double have = 0; bool rank_wrong = false;
+        BigInt product(1); bool rank_wrong = false;
         size_t next = 0;
         PrimeInput pin(P, schur ? m : r, schur ? n : r);
         std::vector<double> work;
-        while (have < target) {
-            if (next >= LP.size()) throw std::runtime_error("smith: out of primes");
+        while (product.bits() < need) {
+            if (next >= LP.size()) throw PrimeBudget("smith: out of primes");
             const uint32_t p = LP[next++];
             if (p == (uint32_t)pd) continue;
             const uint64_t dm = Dd.mod_small(p);
             if (dm == 0) continue;
             PrimeResult L = prime_eliminate(pin, r, schur, p, work);
             if (L.schur_nonzero) { rank_wrong = true; break; }
-            if (!L.ok) { ++S.lanes_failed; if (S.lanes_failed > 64 && S.lanes_failed > (int)mods.size()) throw std::runtime_error("smith: too many primes divide a leading minor"); continue; }
+            if (!L.ok) { ++S.lanes_failed; if (S.lanes_failed > 64 && S.lanes_failed > (int)mods.size()) throw PrimeBudget("smith: too many primes divide a leading minor"); continue; }
             res.push_back((uint64_t)((unsigned __int128)L.det * (uint64_t)inv_mod_i64((int64_t)dm, (int64_t)p) % p));
-            mods.push_back(p); have += std::log2((double)p);
+            mods.push_back(p); product = product * BigInt(p);
         }
         S.t_det += secs_since(t0);
         if (rank_wrong) { ++counters().rank_retries; continue; }   // p0 divided every r x r minor: the rank is larger
@@ -864,9 +881,8 @@ inline std::vector<BigInt> invariant_factors(const IMat& A, Stats* st = nullptr)
         S.t_total = secs_since(T0);
         return s;
     }
-    throw std::runtime_error("smith: no rank profile prime worked");
+    throw PrimeBudget("smith: no rank profile prime worked");
 }
 
 } // namespace smith_dense
 } // namespace perseus
-

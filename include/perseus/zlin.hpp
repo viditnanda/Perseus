@@ -119,12 +119,15 @@ inline std::vector<BigInt> invariant_factors(const Mat<int64_t>& A) {
         try { return snf_impl<int64_t>(A, true); }
         catch (Overflow&) {}
     }
-    if (std::min(A.size(), A[0].size()) <= 4) {      // tiny: the classical algorithm in BigInt
+    if (std::min(A.size(), A[0].size()) > 4) {
+        try { return smith_dense::invariant_factors(A); }
+        catch (const smith_dense::PrimeBudget&) {}  // unlucky primes: retain the exact classical fallback
+    }
+    {
         Mat<BigInt> B(A.size());
         for (size_t i = 0; i < A.size(); ++i) for (int64_t x : A[i]) B[i].push_back(BigInt(x));
-        return snf_impl<BigInt>(B);
+        return snf_impl<BigInt>(std::move(B));
     }
-    return smith_dense::invariant_factors(A);
 }
 
 // ---- column echelon form by column operations (extended gcd), with optional transformation -------------

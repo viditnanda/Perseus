@@ -218,6 +218,34 @@ int main(int argc, char** argv) {
             ++checks; if (!same(got, want)) { ++fails; printf("FAIL p0 case %d: want %s got %s\n", t, show(want).c_str(), show(got).c_str()); }
         }
     }
+    // The branch modulo 10 loses its factor 2 on content division. The
+    // branch modulo 3 has a different rank and cannot supply its diagonal.
+    {
+        IMat A = {{10,0,0,0}, {0,10,0,0}, {0,0,3,3}, {0,0,3,9}};
+        auto d = smith_dense::local_snf(A, BigInt(30));
+        ++checks;
+        if (!same(d, {1,2,30,30})) { ++fails; printf("FAIL exhausted branch: %s\n", show(d).c_str()); }
+    }
+    // Every trial prime for Dixon lifting divides the determinant. The
+    // dispatcher must still return the classical answer.
+    {
+        const auto& primes = smith_dense::lane_primes();
+        IMat A(26, std::vector<int64_t>(26));
+        std::vector<BigInt> want(26, BigInt(1));
+        for (size_t i = 0; i < 26; ++i) {
+            A[i][i] = (int64_t)primes[primes.size()-1-2*i] * primes[primes.size()-2-2*i];
+            want.back() = want.back() * BigInt(A[i][i]);
+        }
+        ++checks;
+        if (!same(zlin::invariant_factors(A), want)) { ++fails; printf("FAIL prime budget\n"); }
+    }
+    // Squared norms can exceed 128 bits with signed 64-bit input.
+    {
+        IMat A(5, std::vector<int64_t>(5, INT64_MIN));
+        BigInt norm = BigInt(INT64_MIN) * BigInt(INT64_MIN) * BigInt(5);
+        ++checks;
+        if (!(smith_dense::hadamard_squared(A, 1, true) == norm * norm)) ++fails;
+    }
     auto& C = smith_dense::counters();
     printf("  paths: %ld rank-deficient with Schur check, %ld with a rough part, %ld Z/N fallbacks (%ld contents, %ld splits), %ld big smooth, %ld solve retries, %ld rank retries\n",
            n_schur, n_rough, C.fallbacks, C.contents, C.splits, C.big_smooth, C.solve_retries, C.rank_retries);
