@@ -39,9 +39,24 @@
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.
 
+### Rips H1 with long bars or many classes
+
+* `--maxdim 1` is up to 20 times faster where the reduction is the hard part: 0.04 s instead of 0.84 s for 450 points with random
+  distances, 4 s instead of more than 12 s for 3,000 points on a torus (F_2). Results are the same, representatives included
+  (`docs/TECHNIQUES.md` §4.18).
+
+### Rips H2 and up with long bars or many classes
+
+* Up to 80 times faster than 6.1.0 on hard inputs (F_2): 0.07 s instead of 5.9 s for H2 of 400 points on a sphere, 0.02 s instead of 1.2 s
+  for H2 of 100 points with random distances, 0.44 s instead of 7.2 s for H3 of 120 correlated series. Three changes: long columns in degree 2 are reduced on a table
+  of their cocycle; where many columns get expensive, any degree from 2 on is computed in one pass over all live classes; and the fast H1 engine
+  now also serves runs to higher degrees (`docs/TECHNIQUES.md` §4.19, §4.20).
+* Bars, pairs and bad primes are the same, over every ring. A cocycle may be another representative of its class. With `cocycles`, degrees 2 and up stay with
+  columns.
+
 ### Building the Python module
 
-* Installing from source needs 2.2 GB of memory instead of 4.8 GB: the module is compiled in seven parts. Several are compiled at once where
+* Installing from source needs 2.6 GB of memory instead of 4.8 GB: the module is compiled in seven parts. Several are compiled at once where
   there is 3 GB of memory for each; the environment variable `PERSEUS_BUILD_JOBS` sets the number.
 
 ### Čech and alpha: thin simplices and extreme coordinates

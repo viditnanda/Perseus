@@ -23,7 +23,7 @@ struct BRun {
     std::vector<Clear> clear_out;         // clear_out[k]: produced by degree k (index valid for k >= kmin)
     bool unlucky = false;
     std::vector<uint64_t> moduli;
-    long long additions = 0, columns = 0;
+    long long additions = 0, columns = 0, sweeps = 0;      // sweeps: columns finished by a table (cocycle_table.hpp)
     // a priori data for the probabilistic error bound, per degree k (pairs between k- and (k+1)-cells):
     //   hbits[k]  >= log2 of every minor of the matrix the engine reduces in degree k (Hadamard bound)
     //   pairs[k]  >= the number of pairs in degree k

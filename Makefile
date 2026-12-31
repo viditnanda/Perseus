@@ -57,11 +57,17 @@ test-cech: tests/t_cech_robust.cpp tests/t_cech_plane.cpp tests/t_cech_dense.cpp
 	$(CXX) -std=c++17 -O2 -Wall -Wno-psabi -pthread $(INC) tests/t_cech_robust.cpp -o t_cech_robust
 	./t_cech_robust 1200
 
-test-rips-components: tests/t_rips_components.cpp tests/t_collapse_demand.cpp $(HDR)
+test-rips-components: tests/t_rips_components.cpp tests/t_collapse_demand.cpp tests/t_h1_classes.cpp tests/t_h2_table.cpp tests/t_live.cpp $(HDR)
 	$(CXX) -std=c++17 -O2 -pthread $(INC) $< -o t_rips_components
 	./t_rips_components
 	$(CXX) -std=c++17 -O2 -pthread $(INC) tests/t_collapse_demand.cpp -o t_collapse_demand
 	./t_collapse_demand
+	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_h1_classes.cpp -o t_h1_classes
+	./t_h1_classes
+	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_h2_table.cpp -o t_h2_table
+	./t_h2_table
+	$(CXX) -std=c++17 -O2 -Wall -pthread $(INC) tests/t_live.cpp -o t_live
+	./t_live
 
 # representative cycles against an independent definition-level checker (the Python module must be importable)
 test-cycles: perseus
@@ -83,4 +89,4 @@ examples: perseus
 	PERSEUS=$(CURDIR)/perseus sh examples/run_all.sh
 
 clean:
-	rm -f perseus t_cech_robust t_cech3 t_rips_components t_collapse_demand t_cubical_morse t_bitcol t_cubical_planar t_chain t_magnitude t_laurent t_exact t_howell t_smith t_pcgroup
+	rm -f perseus t_cech_robust t_cech3 t_rips_components t_collapse_demand t_h1_classes t_h2_table t_live t_cubical_morse t_bitcol t_cubical_planar t_chain t_magnitude t_laurent t_exact t_howell t_smith t_pcgroup
