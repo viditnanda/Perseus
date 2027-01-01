@@ -38,9 +38,9 @@ static py::dict solve_rips(RipsInput& R, int maxdim, const std::string& engine, 
     if (!fits && engine == "auto") return explicit_flag();
     if (!lists) R.densify();
     // a cycle on the collapsed complex is one on the complex itself; a cocycle is not, so then there is no collapse
-    // "auto": the engine decides during its first run
-    if (!lists && collapse != "auto") collapse_implicit_input(R, maxdim, collapse == "full" || o.cocycles ? "off" : collapse);
-    RipsBackend be(R, maxdim); if (collapse == "auto" && !o.cocycles) be.collapse_on_demand();
+    // "auto": the engine decides, before its first run
+    if (!lists && collapse != "auto" && collapse_implicit_input(R, maxdim, collapse == "full" || o.cocycles ? "off" : collapse) && engine == "auto") lists_if_sparse(R);
+    RipsBackend be(R, maxdim); if (collapse == "auto" && !o.cocycles) be.collapse_if_worthwhile(false, engine == "auto");
     if (!o.any_cycles()) return solve(be, o);
     cycles::RipsModel X(be); if (o.cocycles && o.coeff != "Q" && o.coeff != "q" && o.coeff != "0") X.hint = o.coc;
     Solved sol; py::dict res = solve(be, o, &sol, [&](uint64_t p) { return X.pair(p); }); add_cycles(res, X, sol, o);

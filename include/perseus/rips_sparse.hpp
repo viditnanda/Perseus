@@ -7,6 +7,7 @@
 #pragma once
 #include "io.hpp"
 #include "complex.hpp"
+#include "collapse.hpp"
 #include <vector>
 #include <unordered_map>
 #include <algorithm>
@@ -86,10 +87,10 @@ inline std::vector<WEdge> radius_edges(const RipsInput& R, double thr) {
 // E is filled with the radius graph when it had to be built.
 // fits: whether the implicit engine can index the cells of the whole input; if not, lists are out (but its components may fit).
 inline bool prefer_lists(const RipsInput& R, std::vector<WEdge>& E, bool fits) {
-    const double n = R.n; size_t m;
+    size_t m;
     if (R.from_edges && R.lower.empty()) m = R.edges.size();
     else { if (R.n < 2048) return false; E = radius_edges(R, R.threshold); m = E.size(); }
-    const bool lists = fits && (R.n > 30000 || (double)m * 200 <= n * n);
+    const bool lists = fits && (R.n > 30000 || sparse_graph(m, R.n));
     if (!lists && E.empty() && R.n >= 2048) E = radius_edges(R, R.threshold);      // for the split into components
     return lists;
 }

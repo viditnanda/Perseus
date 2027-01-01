@@ -35,156 +35,143 @@ struct CollapseStats { size_t edges_before = 0, edges_after = 0, shifted = 0; in
 // If worth_it > 0: give up (st.used = false, nothing returned) when the first pass removes less than
 // worth_it of the edges -- shifting without removing destroys the cone levels the Rips engine exploits.
 // The first pass is abandoned early if, after its first third, the removal rate is below worth_it / 4.
-//
-// The sweep can be interrupted: run(budget) works until `work` reaches the budget and goes on from there when called
-// again. `work` counts operations, scaled to roughly a nanosecond, so that nothing depends on the clock.
-class EdgeCollapse {
+inline RipsInput edge_collapse(const RipsInput& R, int max_passes, CollapseStats& st, double min_gain = 0.0, double worth_it = 0.0, std::string* trace = nullptr) {
     typedef uint64_t W;
+    auto t0 = std::chrono::steady_clock::now();
+    const int n = R.n, WD = std::max(1, (n + 63) / 64);
+    const int32_t NONE = std::numeric_limits<int32_t>::max();
     struct E { double d; int a, b; };
-    static constexpr int32_t NONE = std::numeric_limits<int32_t>::max();
-    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-    const int n, WD, maxdim; const double threshold;
-    const int max_passes; const double min_gain, worth_it; std::string* trace;
-    std::vector<E> edges; size_t m = 0;
-    std::vector<double> val; std::vector<int32_t> T, cur, order;    // T, cur: the current insertion ranks
-    std::vector<W> B, F, Cb, X;
-    std::vector<std::pair<int32_t, int>> ev; std::vector<int> Clist;
-    size_t alive_before = 0, changed = 0, oi = 0; int hint = -1, pass = 0; bool in_pass = false, over = false;
-    int32_t& Tm(int x, int y) { return T[(size_t)x * n + y]; }
-    void setb(std::vector<W>& S, int x, int y, bool on) {
+    std::vector<E> edges;
+    for (int a = 1; a < n; ++a) for (int b = 0; b < a; ++b) {
+        double d = R.dist(a, b);
+        if (std::isfinite(d) && d <= R.threshold) edges.push_back({d, a, b});
+    }
+    std::sort(edges.begin(), edges.end(), [](const E& x, const E& y) { return x.d != y.d ? x.d < y.d : (x.a != y.a ? x.a < y.a : x.b < y.b); });
+    const size_t m = edges.size();
+    st.edges_before = m;
+    std::vector<double> val(m); for (size_t r = 0; r < m; ++r) val[r] = edges[r].d;
+    std::vector<int32_t> T((size_t)n * n, NONE);                 // current insertion rank of each edge
+    auto Tm = [&](int x, int y) -> int32_t& { return T[(size_t)x * n + y]; };
+    for (size_t r = 0; r < m; ++r) Tm(edges[r].a, edges[r].b) = Tm(edges[r].b, edges[r].a) = (int32_t)r;
+    std::vector<int32_t> cur(m); for (size_t r = 0; r < m; ++r) cur[r] = (int32_t)r;
+    std::vector<W> B((size_t)n * WD), F((size_t)n * WD), Cb(WD), X(WD);
+    auto setb = [&](std::vector<W>& S, int x, int y, bool on) {
         W mx = W(1) << (y & 63), my = W(1) << (x & 63);
         if (on) { S[(size_t)x * WD + (y >> 6)] |= mx; S[(size_t)y * WD + (x >> 6)] |= my; }
         else { S[(size_t)x * WD + (y >> 6)] &= ~mx; S[(size_t)y * WD + (x >> 6)] &= ~my; }
-    }
+    };
     // does w dominate the set S at the current time (S - w contained in B(w))?
-    bool dominates(int w, const std::vector<W>& S) {
+    auto dominates = [&](int w, const std::vector<W>& S) {
         const W* bw = &B[(size_t)w * WD];
         for (int k = 0; k < WD; ++k) {
             W rest = S[k] & ~bw[k];
             if (k == (w >> 6)) rest &= ~(W(1) << (w & 63));
-            if (rest) { ops += k + 3; return false; }
-        }
-        ops += WD + 3; return true;
-    }
-public:
-    double ops = 0; CollapseStats st;
-    double work() const { return ops; }
-    EdgeCollapse(const RipsInput& R, int max_passes_, double min_gain_, double worth_it_, std::string* trace_ = nullptr)
-        : n(R.n), WD(std::max(1, (R.n + 63) / 64)), maxdim(R.maxdim), threshold(R.threshold), max_passes(max_passes_), min_gain(min_gain_), worth_it(worth_it_), trace(trace_) {
-        for (int a = 1; a < n; ++a) for (int b = 0; b < a; ++b) {
-            double d = R.dist(a, b);
-            if (std::isfinite(d) && d <= R.threshold) edges.push_back({d, a, b});
-        }
-        std::sort(edges.begin(), edges.end(), [](const E& x, const E& y) { return x.d != y.d ? x.d < y.d : (x.a != y.a ? x.a < y.a : x.b < y.b); });
-        m = alive_before = edges.size(); st.edges_before = m;
-        val.resize(m); for (size_t r = 0; r < m; ++r) val[r] = edges[r].d;
-        T.assign((size_t)n * n, NONE); cur.resize(m);
-        for (size_t r = 0; r < m; ++r) { Tm(edges[r].a, edges[r].b) = Tm(edges[r].b, edges[r].a) = (int32_t)r; cur[r] = (int32_t)r; }
-        B.resize((size_t)n * WD); F.resize((size_t)n * WD); Cb.resize(WD); X.resize(WD);
-        ops = 0.5 * n * n + 100.0 * m;
-    }
-    // false: the budget is spent
-    bool run(double budget) {
-        while (!over) {
-            if (!in_pass) {
-                if (pass >= max_passes) { over = true; break; }
-                changed = 0; oi = 0; in_pass = true; order.clear();
-                for (size_t r = 0; r < m; ++r) if (cur[r] != NONE) order.push_back((int32_t)r);
-                std::sort(order.begin(), order.end(), [&](int32_t x, int32_t y) { return cur[x] != cur[y] ? cur[x] > cur[y] : x > y; });
-                std::fill(B.begin(), B.end(), 0); std::fill(F.begin(), F.end(), 0);
-                for (int32_t r : order) { setb(B, edges[r].a, edges[r].b, true); setb(F, edges[r].a, edges[r].b, true); }
-                ops += 60.0 * order.size() + (double)B.size();
-            }
-            for (; oi < order.size(); ++oi) {
-                if (ops >= budget) return false;
-                int32_t r = order[oi];
-                int u = edges[r].a, v = edges[r].b;
-                int32_t t = cur[r];
-                const W* bu = &B[(size_t)u * WD]; const W* bv = &B[(size_t)v * WD];
-                bool any = false; ops += 2.0 * WD + 20;
-                for (int k = 0; k < WD; ++k) { Cb[k] = bu[k] & bv[k]; any |= Cb[k] != 0; }
-                int w = -1;
-                if (any) {
-                    if (hint >= 0 && ((Cb[hint >> 6] >> (hint & 63)) & 1) && dominates(hint, Cb)) w = hint;
-                    for (int k = WD; k-- > 0 && w < 0;) {
-                        W bits = Cb[k];
-                        while (bits && w < 0) { int x = k * 64 + 63 - __builtin_clzll(bits); bits &= ~(W(1) << (x & 63)); if (dominates(x, Cb)) w = x; }
-                    }
-                }
-                if (w >= 0) {
-                    hint = w;
-                    const W* fu = &F[(size_t)u * WD]; const W* fv = &F[(size_t)v * WD]; const W* bw = &B[(size_t)w * WD];
-                    bool covered = true;
-                    for (int k = 0; k < WD; ++k) {
-                        X[k] = fu[k] & fv[k] & ~Cb[k];
-                        if (X[k] & ~bw[k]) covered = false;
-                    }
-                    int32_t newt = NONE;
-                    if (!covered) {
-                        ev.clear();
-                        for (int k = 0; k < WD; ++k) { W bits = X[k]; while (bits) { int x = k * 64 + __builtin_ctzll(bits); bits &= bits - 1; ev.push_back({std::max(Tm(u, x), Tm(v, x)), x}); } }
-                        std::sort(ev.begin(), ev.end()); ops += 30.0 * ev.size();
-                        Clist.clear();
-                        for (int k = 0; k < WD; ++k) { W bits = Cb[k]; while (bits) { Clist.push_back(k * 64 + __builtin_ctzll(bits)); bits &= bits - 1; } }
-                        auto ok = [&](int c, int32_t tau) { for (size_t q = 0; q < Clist.size(); ++q) { const int y = Clist[q]; if (y != c && Tm(c, y) > tau) { ops += 2.0 * q + 4; return false; } } ops += 2.0 * Clist.size() + 4; return true; };
-                        for (size_t i = 0; i < ev.size();) {
-                            int32_t tau = ev[i].first; bool broke = false; size_t j = i;
-                            for (; j < ev.size() && ev[j].first == tau; ++j) { Clist.push_back(ev[j].second); if (Tm(w, ev[j].second) > tau) broke = true; }
-                            if (broke) {
-                                int w2 = -1;
-                                if (ok(ev[j - 1].second, tau)) w2 = ev[j - 1].second;
-                                for (size_t q = Clist.size(); q-- > 0 && w2 < 0;) if (ok(Clist[q], tau)) w2 = Clist[q];
-                                if (w2 < 0) { newt = tau; break; }
-                                w = w2;
-                            }
-                            i = j;
-                        }
-                    }
-                    if (newt == NONE) { Tm(u, v) = Tm(v, u) = NONE; cur[r] = NONE; setb(F, u, v, false); ++changed; }
-                    else if (newt != t) { Tm(u, v) = Tm(v, u) = newt; cur[r] = newt; ++changed; }
-                }
-                setb(B, u, v, false);           // the sweep moves below time t
-                if (pass == 0 && worth_it > 0 && (oi + 1 == order.size() / 10 || oi + 1 == order.size() / 3)) {
-                    size_t removed = 0; for (size_t q = 0; q <= oi; ++q) removed += cur[order[q]] == NONE;
-                    if ((double)removed < 0.25 * worth_it * (double)(oi + 1)) { st.used = false; st.passes = 1; over = true; return true; }
-                }
-            }
-            st.passes = pass + 1;
-            size_t alive_now = 0; for (size_t r = 0; r < m; ++r) alive_now += cur[r] != NONE;
-            if (getenv("PERSEUS_COLLAPSE_TRACE")) {
-                char line[192];
-                snprintf(line, sizeof(line), "    pass %d: %zu changed, %zu edges left, %.3f s\n", pass + 1, changed, alive_now,
-                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-                if (trace) trace->append(line);
-                else fputs(line, stderr);
-            }
-            const size_t removed_pass = alive_before - alive_now; alive_before = alive_now;
-            if (pass == 0 && worth_it > 0 && (double)removed_pass < worth_it * (double)m) { st.used = false; over = true; break; }
-            if (!changed || (double)removed_pass < min_gain * (double)alive_now) over = true;
-            ++pass; in_pass = false;
+            if (rest) return false;
         }
         return true;
-    }
-    RipsInput result() {
-        if (!st.used) { st.edges_after = m; st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); return RipsInput(); }
-        RipsInput out; out.n = n; out.maxdim = maxdim; out.threshold = threshold;
-        out.lower.assign((size_t)n * (n - 1) / 2, std::numeric_limits<double>::infinity());
-        size_t kept = 0; st.shifted = 0;
-        for (size_t r = 0; r < m; ++r) if (cur[r] != NONE) {
-            int a = edges[r].a, b = edges[r].b;
-            out.lower[(size_t)a * (a - 1) / 2 + b] = val[cur[r]];
-            ++kept; if (cur[r] != (int32_t)r) ++st.shifted;
+    };
+    std::vector<std::pair<int32_t, int>> ev;
+    std::vector<int> Clist;
+    size_t alive_before = m;
+    int hint = -1;
+    for (int pass = 0; pass < max_passes; ++pass) {
+        size_t changed = 0;
+        std::vector<int32_t> order;
+        for (size_t r = 0; r < m; ++r) if (cur[r] != NONE) order.push_back((int32_t)r);
+        std::sort(order.begin(), order.end(), [&](int32_t x, int32_t y) { return cur[x] != cur[y] ? cur[x] > cur[y] : x > y; });
+        std::fill(B.begin(), B.end(), 0); std::fill(F.begin(), F.end(), 0);
+        for (int32_t r : order) { setb(B, edges[r].a, edges[r].b, true); setb(F, edges[r].a, edges[r].b, true); }
+        for (size_t oi = 0; oi < order.size(); ++oi) {
+            int32_t r = order[oi];
+            int u = edges[r].a, v = edges[r].b;
+            int32_t t = cur[r];
+            const W* bu = &B[(size_t)u * WD]; const W* bv = &B[(size_t)v * WD];
+            bool any = false;
+            for (int k = 0; k < WD; ++k) { Cb[k] = bu[k] & bv[k]; any |= Cb[k] != 0; }
+            int w = -1;
+            if (any) {
+                if (hint >= 0 && ((Cb[hint >> 6] >> (hint & 63)) & 1) && dominates(hint, Cb)) w = hint;
+                for (int k = WD; k-- > 0 && w < 0;) {
+                    W bits = Cb[k];
+                    while (bits && w < 0) { int x = k * 64 + 63 - __builtin_clzll(bits); bits &= ~(W(1) << (x & 63)); if (dominates(x, Cb)) w = x; }
+                }
+            }
+            if (w >= 0) {
+                hint = w;
+                const W* fu = &F[(size_t)u * WD]; const W* fv = &F[(size_t)v * WD]; const W* bw = &B[(size_t)w * WD];
+                bool covered = true;
+                for (int k = 0; k < WD; ++k) {
+                    X[k] = fu[k] & fv[k] & ~Cb[k];
+                    if (X[k] & ~bw[k]) covered = false;
+                }
+                int32_t newt = NONE;
+                if (!covered) {
+                    ev.clear();
+                    for (int k = 0; k < WD; ++k) { W bits = X[k]; while (bits) { int x = k * 64 + __builtin_ctzll(bits); bits &= bits - 1; ev.push_back({std::max(Tm(u, x), Tm(v, x)), x}); } }
+                    std::sort(ev.begin(), ev.end());
+                    Clist.clear();
+                    for (int k = 0; k < WD; ++k) { W bits = Cb[k]; while (bits) { Clist.push_back(k * 64 + __builtin_ctzll(bits)); bits &= bits - 1; } }
+                    auto ok = [&](int c, int32_t tau) { for (int y : Clist) if (y != c && Tm(c, y) > tau) return false; return true; };
+                    for (size_t i = 0; i < ev.size();) {
+                        int32_t tau = ev[i].first; bool broke = false; size_t j = i;
+                        for (; j < ev.size() && ev[j].first == tau; ++j) { Clist.push_back(ev[j].second); if (Tm(w, ev[j].second) > tau) broke = true; }
+                        if (broke) {
+                            int w2 = -1;
+                            if (ok(ev[j - 1].second, tau)) w2 = ev[j - 1].second;
+                            for (size_t q = Clist.size(); q-- > 0 && w2 < 0;) if (ok(Clist[q], tau)) w2 = Clist[q];
+                            if (w2 < 0) { newt = tau; break; }
+                            w = w2;
+                        }
+                        i = j;
+                    }
+                }
+                if (newt == NONE) { Tm(u, v) = Tm(v, u) = NONE; cur[r] = NONE; setb(F, u, v, false); ++changed; }
+                else if (newt != t) { Tm(u, v) = Tm(v, u) = newt; cur[r] = newt; ++changed; }
+            }
+            setb(B, u, v, false);           // the sweep moves below time t
+            if (pass == 0 && worth_it > 0 && (oi + 1 == order.size() / 10 || oi + 1 == order.size() / 3)) {
+                size_t removed = 0; for (size_t q = 0; q <= oi; ++q) removed += cur[order[q]] == NONE;
+                if ((double)removed < 0.25 * worth_it * (double)(oi + 1)) { st.used = false; break; }
+            }
         }
-        st.edges_after = kept;
-        st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        return out;
+        if (!st.used) { st.passes = 1; break; }
+        st.passes = pass + 1;
+        size_t alive_now = 0; for (size_t r = 0; r < m; ++r) alive_now += cur[r] != NONE;
+        if (getenv("PERSEUS_COLLAPSE_TRACE")) {
+            char line[192];
+            snprintf(line, sizeof(line), "    pass %d: %zu changed, %zu edges left, %.3f s\n", pass + 1, changed, alive_now,
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+            if (trace) trace->append(line);
+            else fputs(line, stderr);
+        }
+        size_t removed_pass = alive_before - alive_now; alive_before = alive_now;
+        if (pass == 0 && worth_it > 0 && (double)removed_pass < worth_it * (double)m) { st.used = false; break; }
+        if (!changed || (double)removed_pass < min_gain * (double)alive_now) break;
     }
-};
+    if (!st.used) { st.edges_after = m; st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); return RipsInput(); }
+    RipsInput out; out.n = n; out.maxdim = R.maxdim; out.threshold = R.threshold;
+    out.lower.assign((size_t)n * (n - 1) / 2, std::numeric_limits<double>::infinity());
+    size_t kept = 0;
+    for (size_t r = 0; r < m; ++r) if (cur[r] != NONE) {
+        int a = edges[r].a, b = edges[r].b;
+        out.lower[(size_t)a * (a - 1) / 2 + b] = val[cur[r]];
+        ++kept; if (cur[r] != (int32_t)r) ++st.shifted;
+    }
+    st.edges_after = kept;
+    st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    return out;
+}
 
-inline RipsInput edge_collapse(const RipsInput& R, int max_passes, CollapseStats& st, double min_gain = 0.0, double worth_it = 0.0, std::string* trace = nullptr) {
-    EdgeCollapse c(R, max_passes, min_gain, worth_it, trace);
-    c.run(std::numeric_limits<double>::infinity());
-    RipsInput out = c.result(); st = c.st; return out;
+// Below 1% of all edges neighbour lists beat n x n tables (rips_engine.hpp), mostly by a factor of 1.5 to 8; above, tables win.
+inline bool sparse_graph(size_t edges, int n) { return (double)edges * 200 <= (double)n * n; }
+// A collapse often leaves such a graph: then the input is given by its edges, which is how RipsBackend is told to use lists.
+inline bool lists_if_sparse(RipsInput& R) {
+    const size_t P = (size_t)R.n * (R.n - 1) / 2; if (R.lower.size() != P || R.n < 2) return false;
+    size_t m = 0; for (double d : R.lower) m += std::isfinite(d) && d <= R.threshold;
+    if (!m || !sparse_graph(m, R.n)) return false;
+    R.edges.clear(); R.edges.reserve(m); size_t q = 0;
+    for (int a = 1; a < R.n; ++a) for (int b = 0; b < a; ++b, ++q) if (std::isfinite(R.lower[q]) && R.lower[q] <= R.threshold) R.edges.emplace_back(a, b, R.lower[q]);
+    R.from_edges = true; std::vector<double>().swap(R.lower); std::vector<double>().swap(R.pts); R.pdim = 0; return true;
 }
 
 } // namespace perseus

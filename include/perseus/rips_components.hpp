@@ -6,6 +6,7 @@
 #include "rips_sparse.hpp"
 #include <atomic>
 #include <future>
+#include <memory>
 #include <optional>
 
 namespace perseus {
@@ -42,15 +43,22 @@ inline bool use_rips_components(const std::vector<WEdge>& edges, const std::stri
     return is_prime64(std::stoull(coeff));
 }
 
+// A component as input for its engine: on neighbour lists when it is sparse, else on tables.
+inline RipsInput rips_part(RipsInput part) {
+    if (!sparse_graph(part.edges.size(), part.n)) { part.densify(); decltype(part.edges)().swap(part.edges); }
+    return part;
+}
+
 struct RipsComponents {
     std::vector<RipsInput> parts;
     int isolated = 0;
     int md, workers, candidate_threads;
     bool keep_zero_length = false;
+    std::vector<std::shared_ptr<const RipsBackend>> ready;     // engines kept between runs, where memory allows
     int maxdim() const { return md; }
 
-    // Each run owns the worker pool. Between runs retain only the sparse graph,
-    // with the collapsed weights, so local clearing indices remain valid.
+    // Each run owns the worker pool. Between runs retain the sparse graph, with the collapsed
+    // weights, so local clearing indices remain valid, and the engines while they are small.
     using Clear = std::vector<RipsBackend::Clear>;
     template<class Ring, class Backend = RipsBackend>
     BRun<Clear> run(const Ring& ring, int kmin, int kmax, const Clear* in) const;
@@ -118,9 +126,18 @@ inline std::optional<RipsComponents> split_rips(RipsInput& input, std::vector<WE
     if (threads <= 0) threads = std::max(1u, std::thread::hardware_concurrency());
     int workers = std::min<int>(threads, parts.size());
     if (stats) fprintf(stderr, "  [Rips: %zu nontrivial components, %d isolated vertices, %d workers]\n", parts.size(), isolated, workers);
-    std::vector<std::string> logs(parts.size());
+    std::vector<std::string> logs(parts.size()); std::vector<std::shared_ptr<const RipsBackend>> ready(parts.size());
+    const size_t keep_limit = (size_t)256 << 20;
     for_each_component(parts.size(), workers, [&](size_t i) {
         auto& part = parts[i];
+        const size_t bytes = 7 * (size_t)part.n * (size_t)part.n;      // the n x n tables, roughly
+        const bool kept = bytes <= keep_limit / parts.size();
+        if (collapse == "auto" && (kept || should_collapse(part.n, md, collapse))) {   // the rule of the engine decides
+            auto engine = std::make_shared<RipsBackend>(rips_part(part), md);
+            if (engine->collapse_if_worthwhile(stats)) part.edges = engine->edge_list();
+            if (kept) ready[i] = std::move(engine);
+            return;
+        }
         if (!should_collapse(part.n, md, collapse)) return;
         part.densify();
         if (collapse_implicit_input(part, md, collapse, stats, &logs[i])) {
@@ -131,7 +148,8 @@ inline std::optional<RipsComponents> split_rips(RipsInput& input, std::vector<WE
         std::vector<double>().swap(part.lower);
     });
     for (const auto& log : logs) if (!log.empty()) fputs(log.c_str(), stderr);
-    return RipsComponents{std::move(parts), isolated, md, workers, threads / std::max(1, workers)};
+    RipsComponents out{std::move(parts), isolated, md, workers, threads / std::max(1, workers), false, {}};
+    out.ready = std::move(ready); return out;
 }
 
 // Rings with a recoverable arithmetic failure report it to the caller after the
@@ -150,11 +168,10 @@ BRun<RipsComponents::Clear> RipsComponents::run(const Ring& ring, int kmin, int 
     std::vector<BRun<RipsBackend::Clear>> results(parts.size());
     std::vector<Ring> rings(parts.size(), ring);
     for_each_component(parts.size(), workers, [&](size_t i) {
-        auto part = parts[i];
-        part.densify();
-        decltype(part.edges)().swap(part.edges);
-        Backend backend(part, md);
-        std::vector<double>().swap(part.lower);
+        if constexpr (std::is_same<Backend, RipsBackend>::value) if (i < ready.size() && ready[i]) {
+            results[i] = ready[i]->run(rings[i], kmin, kmax, in ? &(*in)[i] : nullptr); return;
+        }
+        Backend backend(rips_part(parts[i]), md);
         results[i] = backend.run(rings[i], kmin, kmax, in ? &(*in)[i] : nullptr);
     });
 

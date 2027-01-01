@@ -192,7 +192,7 @@ H0 uses union-find whenever every 1-cell has boundary ±(v − w).
 
 **Sparse Rips / flag** (`--engine sparse`; automatic when the flag complex is small next to n²: n ≥ 2048, average degree at most 64 at the threshold, and at most n²/50 simplices, counted before anything is built): the radius graph is built directly, with a grid for low-dimensional point clouds, and the flag complex is enumerated from adjacency lists. Memory is linear in the number of simplices. Example: 8,000 points in the unit cube with 13,056 edges at r = 0.047 take 0.04 s and 13 MB through H2. The dense engine needs 0.7 s and 750 MB for the same input.
 
-**Vietoris–Rips** (dense): the complex is never built. For maxdim ≥ 2 the filtration can first be edge-collapsed (`--collapse auto|on|full|off`). With `auto`, the default, the run starts without, and hands over to the collapse if it turns out to be expensive (see [`docs/TECHNIQUES.md`](docs/TECHNIQUES.md) §4.4). One of two engines runs:
+**Vietoris–Rips** (dense): the complex is never built. For maxdim ≥ 2 the filtration can first be edge-collapsed (`--collapse auto|on|full|off`). With `auto`, the default, it goes first only where there are many cells to list per edge (see [`docs/TECHNIQUES.md`](docs/TECHNIQUES.md) §4.4). One of two engines runs:
 
 * **Cone-level cohomology.**
   * The filtration is refined by *levels*, i.e. the rank of the longest edge.
