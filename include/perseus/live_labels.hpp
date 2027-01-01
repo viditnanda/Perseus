@@ -23,7 +23,7 @@ public:
     // the same after the deaths so far are worked into the label; 0 if nothing is left of it
     int32_t now(int32_t i) { i = find(i); if (i && stamp[i] != deaths) { renew(i); i = find(i); } return i; }
     int32_t born() {
-        const int32_t g = (int32_t)alive.size(); alive.push_back(1); rep.emplace_back(); if ((size_t)g >= bits.size() * 64) bits.resize(bits.size() * 2 + 1, 0);
+        const int32_t g = (int32_t)alive.size(); alive.push_back(1); rep.emplace_back(); seen.push_back(0); if ((size_t)g >= bits.size() * 64) bits.resize(bits.size() * 2 + 1, 0);
         if (!F2) val.resize((size_t)g + 1);
         sum.assign(1, {g, ring.one()}); return intern();
     }
@@ -52,40 +52,64 @@ public:
         SVec q; q.reserve(sum.size() - 1); for (auto& e : sum) if (e.first != y) q.push_back({e.first, F2 ? e.second : ring.mul(inv, e.second)});
         held += q.capacity(); rep[y] = std::move(q);
     }
+    // Drops the labels that no cell has any more: between start and finish, call now() and keep() for the label of every cell. Then no
+    // label contains a dead class, and what the dead classes were equal to is dropped as well.
+    void start() { kept.assign(lab.size(), 0); }
+    void keep(int32_t i) { kept[i] = 1; }
+    void finish() {
+        for (size_t i = 1; i < lab.size(); ++i) if (link[i] == (int32_t)i && !kept[i]) { erase((int32_t)i); drop((int32_t)i); link[i] = 0; }
+        for (auto& q : rep) { held -= q.capacity(); SVec().swap(q); }
+        std::vector<char>().swap(kept);
+    }
     template <class F> void each_alive(F&& f) const { for (size_t g = 0; g < alive.size(); ++g) if (alive[g]) f((int32_t)g); }
     size_t size() const { return lab.size(); }
-    size_t bytes() const { return held * sizeof(std::pair<int32_t, T>) + lab.size() * (sizeof(SVec) + 16) + alive.size() * (sizeof(SVec) + 1 + sizeof(T)) + table.size() * 4; }      // roughly
+    size_t bytes() const { return held * sizeof(std::pair<int32_t, T>) + lab.size() * (sizeof(SVec) + 16) + alive.size() * (sizeof(SVec) + 5 + sizeof(T)) + table.size() * 4; }      // roughly
 
 private:
     static constexpr bool F2 = std::is_same<R, GF2>::value;
-    const R& ring; std::vector<SVec> lab; std::vector<int32_t> link; std::vector<uint64_t> key; std::vector<uint32_t> stamp; std::vector<char> alive;
-    std::vector<SVec> rep; uint32_t deaths = 0;                        // what a dead class is equal to; stamp: the number of deaths a label knows of
+    const R& ring; std::vector<SVec> lab; std::vector<int32_t> link; std::vector<uint64_t> key; std::vector<uint32_t> stamp; std::vector<char> alive, kept;
+    std::vector<SVec> rep; uint32_t deaths = 0;                        // what a dead class is equal to; stamp, seen: the number of deaths a label, or rep,
+    std::vector<uint32_t> seen; std::vector<int32_t> stale;            // knows of; stale: the reps to be renewed first
     std::vector<uint64_t> bits; std::vector<T> val;                    // a label while it is renewed: the classes in it, their coefficients
     std::vector<int32_t> table; size_t used = 0;                       // open addressing by classes: a label, -1 empty, -2 deleted
     SVec sum, tmp; int32_t single = 0; size_t held = 0;                // entries of lab and rep
 
-    // Replaces the dead classes in label i, youngest first: each brings in older ones only, so one pass downwards is enough.
-    void renew(int32_t i) {
-        stamp[i] = deaths; SVec& v = lab[i]; size_t d = v.size(); while (d > 0 && alive[v[d - 1].first]) --d;
-        if (!d) return;
-        for (auto& e : v) { bits[(size_t)e.first >> 6] |= uint64_t(1) << (e.first & 63); if (!F2) val[e.first] = e.second; }
-        tmp.clear();
-        for (int32_t w = v.back().first >> 6; w >= 0; --w) while (bits[w]) {
-            const int b = 63 - __builtin_clzll(bits[w]); const int32_t g = w * 64 + b; bits[w] ^= uint64_t(1) << b; const T c = F2 ? ring.one() : val[g];
-            if (alive[g]) { tmp.push_back({g, c}); continue; }
-            for (auto& e : rep[g]) {
-                uint64_t& x = bits[(size_t)e.first >> 6]; const uint64_t one = uint64_t(1) << (e.first & 63);
-                if (F2) { x ^= one; continue; }
-                const T a = ring.mul(c, e.second); if (!(x & one)) { x |= one; val[e.first] = a; continue; }
-                if (ring.is_zero(val[e.first] = ring.add(val[e.first], a))) x ^= one;
-            }
+    // tmp <- v with the dead classes replaced; what they are equal to must be free of dead classes
+    void replace(const SVec& v) {
+        int32_t lo = INT32_MAX, hi = -1;
+        auto put = [&](int32_t g, const T& a) {
+            uint64_t& x = bits[(size_t)g >> 6]; const uint64_t one = uint64_t(1) << (g & 63);
+            if (F2) { x ^= one; return; }
+            if (!(x & one)) { x |= one; val[g] = a; } else if (ring.is_zero(val[g] = ring.add(val[g], a))) x ^= one;
+        };
+        for (auto& e : v) {
+            if (alive[e.first]) { lo = std::min(lo, e.first); hi = std::max(hi, e.first); put(e.first, e.second); continue; }
+            const SVec& q = rep[e.first]; if (q.empty()) continue;
+            lo = std::min(lo, q.front().first); hi = std::max(hi, q.back().first);
+            if (F2) for (auto& f : q) put(f.first, f.second); else for (auto& f : q) put(f.first, ring.mul(e.second, f.second));
         }
+        tmp.clear(); if (hi < 0) return;
+        for (int32_t w = lo >> 6; w <= hi >> 6; ++w) { for (uint64_t x = bits[w]; x; x &= x - 1) { const int32_t g = w * 64 + __builtin_ctzll(x); tmp.push_back({g, F2 ? ring.one() : val[g]}); } bits[w] = 0; }
+    }
+    void renew(int32_t i) {
+        // first what the dead classes in the label are equal to, and so on down: a class is equal to older ones only, so the oldest come first
+        stamp[i] = deaths; stale.clear(); bool any = false;
+        for (auto& e : lab[i]) if (!alive[e.first]) { any = true; visit(e.first); }
+        if (!any) return;
+        for (size_t h = 0; h < stale.size(); ++h) for (const auto& e : rep[stale[h]]) if (!alive[e.first]) visit(e.first);
+        std::sort(stale.begin(), stale.end());
+        for (int32_t g : stale) {
+            SVec& q = rep[g]; bool dead = false; for (auto& e : q) dead |= !alive[e.first];
+            if (dead) { replace(q); held -= q.capacity(); if (tmp.size() <= q.capacity()) q.assign(tmp.begin(), tmp.end()); else SVec(tmp).swap(q); held += q.capacity(); }
+        }
+        replace(lab[i]);
         erase(i); if (tmp.empty()) { link[i] = 0; drop(i); return; }
-        sum.assign(tmp.rbegin(), tmp.rend()); const uint64_t q = hash(sum); const size_t h = slot(q); if (table[h] >= 0) { link[i] = table[h]; drop(i); return; }
+        sum = tmp; const uint64_t q = hash(sum); const size_t h = slot(q); if (table[h] >= 0) { link[i] = table[h]; drop(i); return; }
         if (sum.size() <= lab[i].capacity()) lab[i].assign(sum.begin(), sum.end()); else { drop(i); lab[i] = SVec(sum); held += lab[i].capacity(); }
         key[i] = q; if (table[h] == -1) ++used;
         table[h] = i;
     }
+    void visit(int32_t g) { if (seen[g] != deaths) { seen[g] = deaths; stale.push_back(g); } }
     void drop(int32_t i) { held -= lab[i].capacity(); SVec().swap(lab[i]); }
 
     static uint64_t hash(const SVec& v) { uint64_t h = v.size(); for (auto& e : v) { uint64_t q = ((uint64_t)(uint32_t)e.first + 1) * 0x9e3779b97f4a7c15ull; h += q ^ q >> 32; } return h ^ h >> 29; }

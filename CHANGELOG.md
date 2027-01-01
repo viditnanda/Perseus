@@ -54,7 +54,8 @@
   now also serves runs to higher degrees (`docs/TECHNIQUES.md` §4.19, §4.20).
 * The pass over all live classes also serves large inputs: it stores labels only for the cells that occur if a label for every possible cell
   does not fit into 2 GB, and a death no longer rewrites every label at once. H2 of points on O(3), just after its two components meet (F_2):
-  15 s for 3,096 points, where columns took more than four minutes.
+  13 s for 3,096 points, where columns took more than four minutes. A column that grows too large hands over to the pass: 400 points on a flat
+  torus in H3 ran out of memory before, and take under two minutes and 1.1 GB now.
 * Bars, pairs and bad primes are the same, over every ring. A cocycle may be another representative of its class. With `cocycles`, degrees 2 and up stay with
   columns.
 

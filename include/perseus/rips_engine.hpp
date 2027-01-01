@@ -860,7 +860,7 @@ private:
         struct Depth { W *full, *cand, *ta, *tb, *one; }; std::vector<W> room((size_t)(k + 1) * 5 * WORDS, 0); std::vector<Depth> D;
         for (int d = 0; d <= k; ++d) { W* p = &room[(size_t)d * 5 * WORDS]; D.push_back({p, p + WORDS, p + 2 * WORDS, p + 3 * WORDS, p + 4 * WORDS}); }
         int32_t t[34]; std::pair<int32_t, bool> face[34]; int32_t x[34], due[34]; int a = 0, b = 0, t0 = 0, t1 = 0; uint32_t r = 0; bool birth = false;
-        std::vector<idx_t> fresh, stored; double work = 0, renewed = 0; size_t kills = 0;
+        std::vector<idx_t> fresh, stored; double work = 0, renewed = 0; size_t kills = 0, sweep_at = pass_limit / 64;
         auto lowest = [&](const W* f, const W* g) { for (int i = t0; i < t1; ++i) if (const W q = f[i] & g[i]) return i * 64 + __builtin_ctzll(q); return -1; };
         auto bit = [](const W* f, int v) { return (f[v >> 6] >> (v & 63) & 1) != 0; };
         auto put = [](W* f, int v) { f[v >> 6] |= W(1) << (v & 63); };
@@ -951,6 +951,10 @@ private:
             }
         };
         for (r = 0; r < NE; ++r) {
+            if (labels.bytes() > sweep_at) {                           // labels that no cell has any more
+                labels.start(); for (idx_t c : stored) { int32_t& l = F.at(c); if ((l = labels.now(l))) labels.keep(l); }
+                labels.finish(); sweep_at = std::max(sweep_at, 2 * labels.bytes());
+            }
             if (F.bytes() + labels.bytes() > pass_limit) return false;
             a = std::min(EA[r], EB[r]); b = std::max(EA[r], EB[r]); const W* Ga = &G[(size_t)a * WORDS]; const W* Gb = &G[(size_t)b * WORDS]; const W* Aa = &ACT[(size_t)a * WORDS]; const W* Ab = &ACT[(size_t)b * WORDS];
             const Depth& d = D[0]; for (int i = 0; i < WORDS; ++i) d.full[i] = Ga[i] & Gb[i];
