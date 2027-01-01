@@ -295,7 +295,7 @@ Not computed: the Z[t, t^-1]-module itself, residue fields F_p[t]/(h), and torsi
 | Linial–Meshulam n = 70, H≤2 | — | 4.5 s, fast (int64 overflows) | 4.4 s | 12.1 s | — |
 | Linial–Meshulam n = 90, H≤2 | 0.16 s | ≈ 113 s, fast | 113 s | 259 s | does not finish |
 
-(Since then the O(3) rows have become faster: 0.06 s over F_2 and 0.08 s certified for o3_1024, 0.32 s and 0.38 s for o3_4096, measured 25 Nov 2026; see the Vietoris–Rips table below.) On geometric data a proof costs nothing extra; time beyond F_2 is classification of candidate primes. Exact arithmetic gets expensive only when the integers involved grow, which happens on torsion-heavy inputs; the default then still proves the answer, in exact rationals of any size, and never falls back to random primes (see below; `--mode fast` uses them on request). On Linial–Meshulam complexes the Q reduction itself is fast (1.3 s at n = 90, with 261 non-unit pivots of up to 170 bits); classifying the 463 candidate primes, of which exactly two are bad, takes the rest. Since 19 Nov 2026 the candidates of at least 2^63 are classified in parallel too. On the reproducible instance of `bench/certify_lm.py` (n = 90, the first 4,000 triangles; 496 candidates, 6 bad), the default run went from 147 to 105 s on 2 cores, and the reruns scale with cores.
+(Since then the O(3) rows have become faster: 0.06 s over F_2 and 0.08 s certified for o3_1024, 0.32 s and 0.38 s for o3_4096, measured 25 Nov 2026 with 6.1; see the Vietoris–Rips table below.) On geometric data a proof costs nothing extra; time beyond F_2 is classification of candidate primes. Exact arithmetic gets expensive only when the integers involved grow, which happens on torsion-heavy inputs; the default then still proves the answer, in exact rationals of any size, and never falls back to random primes (see below; `--mode fast` uses them on request). On Linial–Meshulam complexes the Q reduction itself is fast (1.3 s at n = 90, with 261 non-unit pivots of up to 170 bits); classifying the 463 candidate primes, of which exactly two are bad, takes the rest. Since 19 Nov 2026 the candidates of at least 2^63 are classified in parallel too. On the reproducible instance of `bench/certify_lm.py` (n = 90, the first 4,000 triangles; 496 candidates, 6 bad), the default run went from 147 to 105 s on 2 cores, and the reruns scale with cores.
 
 **Since 19 Nov 2026 the default is proved everywhere.** The table above is from 16 Nov, when the default (`auto`) fell back to random primes where int64 overflowed, as in its Linial–Meshulam rows. Now the default never falls back. Its exact arithmetic was made fast for this:
 * rationals stay in int64 pairs while they fit;
@@ -538,9 +538,9 @@ The reductions themselves run in order, so the gain from a second thread is 1.3�
 | case | Perseus, Q certified | Perseus, F_2 | Ripser 1.2 (F_2) | RedZeD (F_2) | GUDHI edge collapse + Ripser |
 |---|---|---|---|---|---|
 | sphere H≤2 | 0.01 s / 11 MB | 0.01 s / 7 MB | 0.74 s / 103 MB | 0.19 s / 47 MB | 1.24 s |
-| o3_1024 H≤3 | 0.06 s / 23 MB | 0.04 s / 22 MB | 1.71 s / 22 MB | 0.94 s / 152 MB | 0.16 s |
+| o3_1024 H≤3 | 0.06 s / 42 MB | 0.06 s / 41 MB | 1.81 s / 22 MB | 0.94 s / 150 MB | 0.18 s |
 | o3_4096 H≤1 | 0.17 s / 142 MB | 0.15 s / 144 MB | 1.13 s / 68 MB | 0.33 s / 385 MB | – |
-| o3_4096 H≤3 | 0.51 s / 188 MB | 0.34 s / 186 MB | 35.6 s / 244 MB | 31.6 s / 1.6 GB | 1.30 s |
+| o3_4096 H≤3 | 0.38 s / 169 MB | 0.36 s / 184 MB | 34.3 s / 244 MB | 29.4 s / 1.6 GB | 1.41 s |
 | random16 H≤1 | < 0.01 s / 6 MB | < 0.01 s / 6 MB | < 0.01 s / 4 MB | < 0.01 s | – |
 | random16 H≤7 | < 0.01 s / 7 MB | < 0.01 s / 7 MB | 6.36 s / 124 MB | 6.19 s / 764 MB | 0.02 s |
 | fractal H≤1 | < 0.01 s / 11 MB | < 0.01 s / 11 MB | 0.16 s / 25 MB | 0.02 s | – |
@@ -548,7 +548,7 @@ The reductions themselves run in order, so the gain from a second thread is 1.3�
 | dragon H≤1 | 0.11 s / 81 MB | 0.11 s / 81 MB | 1.90 s / 198 MB | 0.13 s | 18.3 s |
 | randdist180 H≤1 | 0.01 s / 10 MB | < 0.01 s / 8 MB | 0.91 s / 55 MB | 0.01 s | – |
 
-O(3) has two components at r = 1.4 (SO(3) and its reflection), which Perseus reduces in parallel. `o3_4096` in H_3 is the one case here that was faster in 6.1 (0.35 s over Q against 0.43 s, run side by side): 6.1 always collapsed edges first, which pays on this input. `--collapse on` does so still (see `docs/TECHNIQUES.md` §4.4).
+O(3) has two components at r = 1.4 (SO(3) and its reflection), which Perseus reduces in parallel. The two O(3) rows in H_3 are the only ones here that were faster in 6.1, and over F_2 only: 0.25 s against 0.35 s for `o3_4096`, run side by side. Over Q the time is the same, 0.38 s. Perseus now looks at the graph before it decides to collapse edges, and here it builds its engine twice (see `docs/TECHNIQUES.md` §4.4).
 
 **In process, one thread each** (`bench/rips_inprocess`), with the distance matrix in memory for every tool, so that nothing but the computation is timed. Best of up to five runs, 90 s at most. All F_2 barcodes agree.
 

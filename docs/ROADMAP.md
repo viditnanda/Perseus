@@ -26,9 +26,10 @@ Last updated: 25 Nov 2026 (release 6.1 prepared on `release-6.1`).
 
 Branch `release-6.2.0`: everything merged through #41, with #42 (edge collapse) and #43 (Čech H1 in high dimension), strict number
 parsing, the version, re-measured Rips tables, and the web and PyPI pages brought up to date. Vidit reviews it; the tag, the release and
-the PyPI upload are his (see `RELEASING.md`). Known and left for later: `o3_4096` in H_3 over Q is slower than in 6.1 (§4.4 of
-`docs/TECHNIQUES.md`), the certificate of random metrics in H_1 is slow, and with `--integral` on a complex whose cells are all born at
-one value the field `nonunit_pivots` is empty, because the barcode is then derived from the Smith forms.
+the PyPI upload are his (see `RELEASING.md`). Known and left for later: samples of O(3) in H_3 over F_2 are slower than in 6.1 (§4.4 of
+`docs/TECHNIQUES.md`), long bars in H_2 from about 1,500 points and in H_3 from about 340 are slow, because there the one pass (4.20) is not
+tried for want of room for a label of every possible cell, the certificate of random metrics in H_1 is slow, and with `--integral` on a
+complex whose cells are all born at one value the field `nonunit_pivots` is empty, because the barcode is then derived from the Smith forms.
 
 ## Release 6.1 (25 Nov 2026)
 
