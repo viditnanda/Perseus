@@ -33,9 +33,9 @@
 * Coboundaries are generated window by window, and apparent pairs are recognised during the enumeration (`docs/TECHNIQUES.md` §4.12). Same output;
   140 random points through H2 take 4.0 s and 37 MB instead of 35.6 s and 877 MB.
 * **Edge collapse only where it should pay:** `--collapse auto` no longer always collapses first. It does so only when the cells to be listed far
-  outnumber the work of a collapse, which is known before the run; each component of a disconnected graph is judged by itself. On 286 held-out
-  inputs this is at worst 1.4 times slower than the better of always and never (always: 4.4; `docs/TECHNIQUES.md` §4.4). On samples of SO(3)
-  and O(3) a collapse would still pay and is not tried: `o3_4096` in H3 over Q takes 0.46 s, 0.34 s in 6.1.0, and 0.30 s with `--collapse on`.
+  outnumber the work of a collapse or, on sparse graphs in H3 and above, when there are more than 5 per edge. Both are known before the run;
+  each component of a disconnected graph is judged by itself. On 286 held-out inputs this is at worst 1.4 times slower than the better of
+  always and never (always: 4.4), on 77 large sparse ones at worst 3.3 times (never: 12, always: 6; `docs/TECHNIQUES.md` §4.4).
   `on`, `off` and `full` give the same barcodes as before; a collapsed graph with few edges now runs on neighbour lists.
 * Sparse graphs, in every degree, run on neighbour lists instead of the explicit flag complex, and so do graphs with vertex births
   (`--engine lists`; `auto` chooses it). `--engine sparse` still builds the complex.

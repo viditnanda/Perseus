@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    {   // the rule: in high degree the collapse goes first, otherwise not at all
+    {   // the rule: with many cells to list the collapse goes first, otherwise not at all
         g.seed(5); auto uni = [&]() { return (double)(g() >> 11) * 0x1p-53; };            // the same numbers with every standard library
         auto points = [&](int n, int d, bool sphere) {
             RipsInput R; R.n = n; std::vector<double> x((size_t)n * d);
@@ -85,6 +85,21 @@ int main(int argc, char** argv) {
             RipsInput R = points(n, n == 400 ? 2 : 3, true); R.threshold *= 0.5; const Barcode want = sorted(RipsBackend(R, 2).run(GF2(), 0, 2, nullptr).bars);
             CollapseStats st; RipsInput S = edge_collapse(R, 32, st, 0.02, 0.0); check(lists_if_sparse(S), "a sparse graph", n); lists += S.from_edges;
             RipsBackend L(S, 2); check(L.SP && sorted(L.run(GF2(), 0, 2, nullptr).bars) == want, "collapsed graph on lists", n);
+        }
+        {   // a sparse graph in H_3: 900 rotations, where rho is small, 2 is a bad prime and the collapse removes most edges; and two copies
+            RipsInput R; const int n = R.n = 900; std::vector<double> x((size_t)n * 9); R.threshold = 1.9;
+            for (int i = 0; i < n; ++i) {
+                double q[4], s = 0; for (double& c : q) { do c = uni() + uni() + uni() - 1.5; while (c == 0); s += c * c; } s = std::sqrt(s); const double a = q[0] / s, b = q[1] / s, c = q[2] / s, d = q[3] / s;
+                const double m[9] = {1 - 2 * (c * c + d * d), 2 * (b * c - a * d), 2 * (b * d + a * c), 2 * (b * c + a * d), 1 - 2 * (b * b + d * d), 2 * (c * d - a * b), 2 * (b * d - a * c), 2 * (c * d + a * b), 1 - 2 * (b * b + c * c)};
+                std::copy(m, m + 9, &x[i * 9]);
+            }
+            std::vector<WEdge> E; for (int i = 1; i < n; ++i) for (int j = 0; j < i; ++j) { double s = 0; for (int q = 0; q < 9; ++q) s += (x[i * 9 + q] - x[j * 9 + q]) * (x[i * 9 + q] - x[j * 9 + q]); R.lower.push_back(std::sqrt(s)); if (R.lower.back() <= R.threshold) for (int c : {0, 1}) E.push_back({i + c * n, j + c * n, R.lower.back()}); }
+            RipsBackend P(R, 3), Q(R, 3), H2(R, 2); check(Q.collapse_ratio() < 3 && Q.collapse_if_worthwhile() && 2 * Q.num_edges() < P.num_edges(), "sparse graph in H3: collapsed", 0);
+            check(!H2.collapse_if_worthwhile(), "the same in H2: not collapsed", 0);
+            auto p = certify(P), q = certify(Q); check(sorted(p.first.bars) == sorted(q.first.bars), "sparse graph in H3: Q", 0);
+            check(p.second.bad.size() == 1 && q.second.bad.size() == 1 && p.second.bad[0].p == 2 && q.second.bad[0].p == 2 && p.second.bad[0].only_p == q.second.bad[0].only_p, "sparse graph in H3: the bad prime 2", 0);
+            RipsInput D; D.n = 2 * n; D.threshold = R.threshold; auto parts = split_rips(D, E, 3, 2, "auto"); check((bool)parts && parts->parts.size() == 2, "two copies", 0);
+            if (parts) { for (auto& c : parts->parts) check(2 * c.edges.size() < P.num_edges(), "two copies: collapsed", 0); CertifyOptions o; auto c = certify(*parts, o); Barcode two = p.first.bars; for (auto& d : two) { auto e = d; d.insert(d.end(), e.begin(), e.end()); } check(sorted(c.first.bars) == sorted(two) && c.second.bad.size() == 1 && c.second.bad[0].p == 2, "two copies: Q", 0); }
         }
         RipsBackend C(sphere, 2); const size_t e = C.num_edges(); check(!C.collapse_if_worthwhile() && C.num_edges() == e, "few cells: not collapsed", 0);
     }

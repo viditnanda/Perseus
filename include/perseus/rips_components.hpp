@@ -134,7 +134,7 @@ inline std::optional<RipsComponents> split_rips(RipsInput& input, std::vector<WE
         const bool kept = bytes <= keep_limit / parts.size();
         if (collapse == "auto" && (kept || should_collapse(part.n, md, collapse))) {   // the rule of the engine decides
             auto engine = std::make_shared<RipsBackend>(rips_part(part), md);
-            if (engine->collapse_if_worthwhile(stats)) part.edges = engine->edge_list();
+            if (engine->collapse_if_worthwhile(stats, true, &logs[i])) part.edges = engine->edge_list();
             if (kept) ready[i] = std::move(engine);
             return;
         }
