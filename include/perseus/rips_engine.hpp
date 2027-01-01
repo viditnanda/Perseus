@@ -391,23 +391,29 @@ public:
     };
     // ---- edge collapse: when it goes first ----
     // rho bounds the top-degree cells to be listed, against the common neighbours of all edges: roughly the enumeration without a
-    // collapse against the work of a collapse. In high degrees rho is large and the collapse can save a factor of 100. Otherwise
-    // the run is cheap enough without. docs/TECHNIQUES.md, 4.4, has the measurements. The clock plays no part.
+    // collapse against the work of a collapse. In high degrees rho is large and the collapse can save a factor of 100. On a graph
+    // with at most half of the edges rho asks too much from H_3 on: a collapse pays there once there are 5 cells to be listed per
+    // edge (samples of SO(3), 3-tori, spheres). Otherwise the run is cheap enough without. docs/TECHNIQUES.md, 4.4, has the
+    // measurements. The clock plays no part.
     double collapse_ratio() const {
         double common = 0; const size_t S = std::min<size_t>(256, NE); if (!S) return 0;
         for (size_t i = 0; i < S; ++i) { const size_t r = S == NE ? i : (size_t)((i * 2654435761ULL) % NE); const W* x = &NB[(size_t)EA[r] * WORDS]; const W* y = &NB[(size_t)EB[r] * WORDS]; for (int t = 0; t < WORDS; ++t) common += __builtin_popcountll(x[t] & y[t]); }
         return listing / ((double)NE * (1 + common / S));
     }
-    // Before the first run: collapses the filtration when rho > 3 (and it removes enough edges). lists: the result may go on neighbour lists.
-    bool collapse_if_worthwhile(bool stats = false, bool lists = true) {
+    double cells_per_edge() const { return NE ? listing / (double)NE : 0; }
+    bool many_cells(double rho) const { return rho > 3 || (dmax >= 3 && (double)NE <= 0.25 * N * N && cells_per_edge() > 5); }
+    // Before the first run: collapses the filtration when many_cells (and it removes enough edges). lists: the result may go on neighbour lists.
+    // log: takes the lines of stats (components are prepared on several threads).
+    bool collapse_if_worthwhile(bool stats = false, bool lists = true, std::string* log = nullptr) {
+        auto say = [&](const char* f, auto... x) { if (!stats) return; char line[224]; snprintf(line, sizeof(line), f, x...); if (log) log->append(line); else fputs(line, stderr); };
         if (dmax < 2 || N < 32 || SP || !NE) return false;
-        const double rho = collapse_ratio(); if (stats) fprintf(stderr, "  [edge collapse: rho %.3g, %s]\n", rho, rho > 3 ? "tried first" : "not needed");
-        if (!(rho > 3)) return false;
+        const double rho = collapse_ratio(); const bool first = many_cells(rho); say("  [edge collapse: rho %.3g, %.3g cells per edge, %s]\n", rho, cells_per_edge(), first ? "tried first" : "not needed");
+        if (!first) return false;
         RipsInput R; R.n = N; R.threshold = std::numeric_limits<double>::infinity(); R.lower.assign((size_t)N * (N - 1) / 2, R.threshold);
         for (size_t r = 0; r < NE; ++r) R.lower[edge_index(EA[r], EB[r])] = EDIAM[r];
         CollapseStats st; RipsInput S = edge_collapse(R, 32, st, 0.02, 0.10);
-        if (stats && st.used) fprintf(stderr, "  [edge collapse: %zu -> %zu edges (%zu shifted), %d passes, %.3f s]\n", st.edges_before, st.edges_after, st.shifted, st.passes, st.seconds);
-        else if (stats) fprintf(stderr, "  [edge collapse not worth it here, abandoned after %.3f s]\n", st.seconds);
+        if (st.used) say("  [edge collapse: %zu -> %zu edges (%zu shifted), %d passes, %.3f s]\n", st.edges_before, st.edges_after, st.shifted, st.passes, st.seconds);
+        else say("  [edge collapse not worth it here, abandoned after %.3f s]\n", st.seconds);
         if (!st.used) return false;
         S.vertex_birth = VB; S.threshold = std::numeric_limits<double>::infinity(); if (lists) lists_if_sparse(S);
         RipsBackend next(S, dmax); next.keep_zero_length = keep_zero_length; next.use_h1_engine = use_h1_engine;
