@@ -1016,6 +1016,7 @@ private:
             // the labels lie scattered over c bytes of fresh memory: a page fault for each page met, about min(pages, cells) of them
             const double pages = (double)c / 4096; pass += 400 * pages * -std::expm1(-streamed / std::max(1.0, pages)); }
         pass *= pass_after;
+        const size_t h_max = pass_limit / (8 * sizeof(E));             // entries of one working column; beyond, the pass is the better choice whatever it costs
         const size_t units_before = out.nonunit.size(); const bool unlucky_before = out.unlucky; const long long additions_before = out.additions;
         auto reset = [&]() {
             { decltype(pivot_of) p; p.swap(pivot_of); decltype(V) v; v.swap(V); Tables<R> t; std::swap(t, tables); } next_cleared.clear();
@@ -1056,7 +1057,7 @@ private:
             add_cell(cv, cols[j].idx, ONE);
             E piv; bool found = false, again = false, swept = false, may_sweep = HasTable<R>::value && k == 2 && !SP && NE * row_bytes<R>() <= table_limit; double cost = 0;
             while (true) {
-                if (may_pass && all > pass) { if (change()) return; again = true; break; }
+                if (may_pass && (all > pass || h.size() > h_max)) { if (change()) return; again = true; break; }
                 found = false; const double ops = 60 + SCAN * scans + HIT * hits; cost += ops; all += ops; scans = hits = 0;
                 while (!h.empty()) {
                     E t = h.top(); h.pop();
@@ -1068,7 +1069,7 @@ private:
                     if (hi >= (int32_t)NE) break;
                     merge_chain(ring, mk, wv, wverts, order);
                     lo = hi; hi = (int32_t)std::min<int64_t>((int64_t)NE, (int64_t)hi + width); width *= 2; scans += wv.size(); hits += wv.size();
-                    for (size_t i = 0; i < wv.size(); ++i) { const int32_t* v = &wverts[i * mk]; push_cobd(ring, v, mk, level_of(v, mk), wv[i].second, lo, hi, h); }
+                    for (size_t i = 0; i < wv.size() && !(may_pass && h.size() > h_max); ++i) { const int32_t* v = &wverts[i * mk]; push_cobd(ring, v, mk, level_of(v, mk), wv[i].second, lo, hi, h); }
                     continue;
                 }
                 if constexpr (HasTable<R>::value) if (may_sweep && (uint32_t)(piv.lk >> 1) > cols[j].lvl && cost > table_after * sweep_cost<R>((size_t)(piv.lk >> 1)) + 2.0 * (double)NE + (tables.G.empty() ? 2.0 * N * row_bytes<R>() : 0)) {
