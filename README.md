@@ -324,50 +324,50 @@ The default, `--classify-by auto`, chooses between the two per input. It reruns 
 | Rips with 0.9M tetrahedra + LM n = 40 | 6 | 0.17 | 1.69 | 0.34 (reruns, sweeps cut off) |
 | Rips with 0.9M tetrahedra + LM n = 70 | 347 | 111.0 | 18.4 | 18.3 (sweeps) |
 
-### Cubical (F_2, measured 26 Dec 2026 in one sitting, 2-core Xeon, 7.8 GB)
+### Cubical (F_2, measured 31 Dec 2026 in one sitting, 2-core Xeon, 7.8 GB)
 
 These two tables are the single source of truth for cubical timings. `bench/cubical2d.py` and `bench/cubical.py` regenerate the inputs and run every program in a fresh process; the raw results are in `bench/cubical2d.json` and `bench/cubical.json`.
 * Every program is timed around its in-process Python call, after its imports, with the input array in memory. Memory is the process's peak RSS right after the call, so it includes the interpreter, the modules and the input array. Perseus is built as in the wheels (no `-march=native`).
 * The Perseus command line is timed from outside, including process start and reading the `.npy` file.
-* Each time is the best of three runs, except GUDHI in 3D and 4D, which ran once.
-* CubicalRipser is version 0.1.0 (14 Dec 2026), called through `cripser.compute_ph` with the T-construction. It is several times faster than the version in our tables of 19 November.
+* 2D: best of three runs. 3D and 4D: best of five (white noise 48⁴: best of two), except GUDHI, which ran once.
+* CubicalRipser is version 0.1.1 (27 Dec 2026), called through `cripser.compute_ph` with the T-construction. It is several times faster than the version in our tables of 19 November.
 * The positive-length intervals of all programs agree in every case.
 
 **2D images.** The inputs are the 512² camera photograph from scikit-image (8-bit grey levels, so heavy ties), uniform noise, and uniform noise smoothed by a Gaussian of width 4, all float64. GUDHI's `CubicalPersistence` is asked for degrees 0 and 1, which selects its dedicated image algorithm. Perseus and GUDHI use one thread.
 
-| image | Perseus, planar engine | planar, Q certified | Perseus command line | GUDHI 3.13 | CubicalRipser 0.1.0, 1 thread | CubicalRipser, 2 threads | intervals |
+| image | Perseus, planar engine | planar, Q certified | Perseus command line | GUDHI 3.13 | CubicalRipser 0.1.1, 1 thread | CubicalRipser, 2 threads | intervals |
 |---|---|---|---|---|---|---|---|
-| photograph 512² | **7.8 ms / 41 MB** | 9.5 ms / 41 MB | 10.2 ms / 14 MB | 9.9 ms / 148 MB | 18.6 ms / 49 MB | 15.4 ms / 49 MB | 36,849 |
-| smoothed noise 1024² | **9.2 ms / 54 MB** | 11.0 ms / 54 MB | 17.0 ms / 33 MB | 14.6 ms / 164 MB | 38.0 ms / 64 MB | 28.6 ms / 64 MB | 7,022 |
-| white noise 1024² | **49.7 ms / 67 MB** | 52.3 ms / 67 MB | 53.1 ms / 41 MB | 63.7 ms / 176 MB | 0.12 s / 117 MB | 97.6 ms / 117 MB | 325,501 |
-| smoothed noise 4096² | **0.19 s / 254 MB** | 0.19 s / 253 MB | 0.28 s / 260 MB | 0.42 s / 526 MB | 0.82 s / 473 MB | 0.67 s / 473 MB | 110,329 |
-| white noise 4096² | **1.13 s / 452 MB** | 1.14 s / 452 MB | 1.10 s / 424 MB | 1.54 s / 683 MB | 2.96 s / 1.1 GB | 2.54 s / 1.1 GB | 5,216,867 |
-| smoothed noise 8192² | **0.76 s / 894 MB** | 0.76 s / 894 MB | 1.07 s / 1.0 GB | 1.88 s / 1.6 GB | 4.24 s / 1.7 GB | 3.55 s / 1.7 GB | 441,508 |
-| white noise 8192² | **5.02 s / 1.6 GB** | 5.16 s / 1.6 GB | 5.02 s / 1.6 GB | 6.98 s / 2.3 GB | 12.8 s / 3.7 GB | 11.3 s / 3.7 GB | 20,876,216 |
+| photograph 512² | **9.5 ms / 41 MB** | 11.6 ms / 41 MB | 15.9 ms / 14 MB | 12.1 ms / 147 MB | 23.4 ms / 50 MB | 19.6 ms / 50 MB | 36,849 |
+| smoothed noise 1024² | **12.3 ms / 54 MB** | 13.3 ms / 54 MB | 22.3 ms / 33 MB | 18.7 ms / 164 MB | 48.0 ms / 65 MB | 37.8 ms / 65 MB | 7,022 |
+| white noise 1024² | **62.1 ms / 67 MB** | 69.8 ms / 67 MB | 76.0 ms / 42 MB | 84.2 ms / 176 MB | 0.15 s / 119 MB | 0.15 s / 119 MB | 325,501 |
+| smoothed noise 4096² | **0.23 s / 254 MB** | 0.23 s / 253 MB | 0.43 s / 260 MB | 0.47 s / 526 MB | 1.02 s / 474 MB | 0.84 s / 474 MB | 110,329 |
+| white noise 4096² | **1.42 s / 452 MB** | 1.39 s / 452 MB | 1.45 s / 424 MB | 1.86 s / 683 MB | 3.50 s / 1.1 GB | 3.12 s / 1.1 GB | 5,216,867 |
+| smoothed noise 8192² | **0.88 s / 895 MB** | 0.88 s / 895 MB | 1.39 s / 1.0 GB | 2.03 s / 1.6 GB | 4.76 s / 1.7 GB | 3.94 s / 1.7 GB | 441,508 |
+| white noise 8192² | **6.43 s / 1.6 GB** | 6.61 s / 1.6 GB | 7.17 s / 1.6 GB | 8.78 s / 2.3 GB | 16.9 s / 3.7 GB | 14.8 s / 3.7 GB | 20,876,216 |
 
-* The planar engine is 1.3–2.5× faster than GUDHI's image algorithm, with 27–72% less memory, and 2.0–4.7× faster than CubicalRipser on two threads.
+* The planar engine is 1.3–2.3× faster than GUDHI's image algorithm, with 27–72% less memory, and 2.1–4.5× faster than CubicalRipser on two threads.
 * The certificate costs almost nothing: the boundary matrices it reduces are totally unimodular, so the Q barcode is proved equal to every F_p barcode without arithmetic (`docs/CERTIFICATE.md` §5).
 
 **3D and 4D grids.** The inputs are uniform noise, and noise smoothed by a Gaussian of width 2 in 3D and 1.5 in 4D, all float64. All three programs compute the T-construction.
 
-| case | Perseus, 1 thread | Perseus, 2 threads | CubicalRipser 0.1.0, 1 thread | CubicalRipser, 2 threads | GUDHI 3.13 | Perseus, Q certified, 2 threads |
+| case | Perseus, 1 thread | Perseus, 2 threads | CubicalRipser 0.1.1, 1 thread | CubicalRipser, 2 threads | GUDHI 3.13 | Perseus, Q certified, 2 threads |
 |---|---|---|---|---|---|---|
-| smoothed noise 96³ | **82.9 ms / 73 MB** | **48.5 ms / 74 MB** | 0.31 s / 70 MB | 0.18 s / 74 MB | 3.74 s / 470 MB | 51.6 ms / 74 MB |
-| white noise 96³ | **0.45 s / 105 MB** | **0.32 s / 110 MB** | 0.98 s / 127 MB | 0.59 s / 154 MB | 6.51 s / 553 MB | 0.40 s / 116 MB |
-| smoothed noise 192³ | **0.78 s / 358 MB** | **0.46 s / 362 MB** | 3.40 s / 304 MB | 1.85 s / 330 MB | 38.2 s / 2.7 GB | 0.46 s / 362 MB |
-| white noise 192³ | **5.26 s / 613 MB** | **3.01 s / 605 MB** | 13.3 s / 759 MB | 7.56 s / 888 MB | 72.7 s / 3.4 GB | 5.36 s / 821 MB |
-| smoothed noise 24⁴ | **0.10 s / 49 MB** | **58.8 ms / 50 MB** | 0.34 s / 63 MB | 0.20 s / 66 MB | 3.33 s / 396 MB | 61.1 ms / 50 MB |
-| white noise 24⁴ | **0.85 s / 98 MB** | **0.48 s / 95 MB** | 0.90 s / 104 MB | 0.52 s / 111 MB | 5.80 s / 446 MB | 0.57 s / 107 MB |
-| smoothed noise 32⁴ | **0.34 s / 83 MB** | **0.19 s / 85 MB** | 1.21 s / 121 MB | 0.67 s / 122 MB | 11.7 s / 924 MB | 0.19 s / 85 MB |
-| white noise 32⁴ | **3.25 s / 254 MB** | **1.93 s / 236 MB** | 4.00 s / 252 MB | 2.08 s / 259 MB | 29.9 s / 1.1 GB | 2.42 s / 285 MB |
-| smoothed noise 48⁴ | **2.02 s / 283 MB** | **1.04 s / 287 MB** | 8.32 s / 411 MB | 4.62 s / 425 MB | 69.8 s / 4.0 GB | 1.06 s / 287 MB |
-| white noise 48⁴ | **20.7 s / 1.1 GB** | **11.5 s / 1.0 GB** | 32.3 s / 1.2 GB | 16.8 s / 1.2 GB | 335.9 s / 5.2 GB | 24.0 s / 1.8 GB |
+| smoothed noise 96³ | **97.7 ms / 78 MB** | **72.1 ms / 79 MB** | 0.23 s / 71 MB | 0.14 s / 75 MB | 4.68 s / 469 MB | 70.8 ms / 79 MB |
+| white noise 96³ | **0.55 s / 111 MB** | **0.35 s / 116 MB** | 0.92 s / 128 MB | 0.56 s / 155 MB | 8.56 s / 553 MB | 0.50 s / 123 MB |
+| smoothed noise 192³ | **0.96 s / 363 MB** | **0.57 s / 367 MB** | 2.57 s / 305 MB | 1.36 s / 332 MB | 48.6 s / 2.7 GB | 0.59 s / 367 MB |
+| white noise 192³ | **6.25 s / 613 MB** | **3.71 s / 631 MB** | 11.4 s / 761 MB | 6.51 s / 832 MB | 93.3 s / 3.4 GB | 7.43 s / 790 MB |
+| smoothed noise 24⁴ | **85.6 ms / 56 MB** | **60.3 ms / 57 MB** | 0.28 s / 65 MB | 0.18 s / 67 MB | 4.28 s / 396 MB | 60.2 ms / 56 MB |
+| white noise 24⁴ | **0.67 s / 97 MB** | **0.41 s / 100 MB** | 0.99 s / 108 MB | 0.59 s / 112 MB | 7.64 s / 445 MB | 0.53 s / 104 MB |
+| smoothed noise 32⁴ | **0.28 s / 91 MB** | **0.18 s / 92 MB** | 1.03 s / 122 MB | 0.56 s / 123 MB | 14.4 s / 923 MB | 0.19 s / 92 MB |
+| white noise 32⁴ | **2.79 s / 235 MB** | **1.52 s / 235 MB** | 4.35 s / 252 MB | 2.28 s / 260 MB | 36.3 s / 1.1 GB | 2.12 s / 261 MB |
+| smoothed noise 48⁴ | **1.80 s / 292 MB** | **1.01 s / 292 MB** | 6.44 s / 412 MB | 3.71 s / 417 MB | 85.9 s / 4.0 GB | 1.01 s / 292 MB |
+| white noise 48⁴ | **18.5 s / 1.0 GB** | **10.2 s / 951 MB** | 31.2 s / 1.2 GB | 15.8 s / 1.2 GB | 416.8 s / 5.2 GB | 26.1 s / 1.6 GB |
 
 The share of cells the gradient leaves unmatched (critical) equals, in every case above, the minimum any filtered gradient can reach, 2·(finite bars) + (essential bars). The engine therefore reduces 0.1–0.2% of the cells on smooth data and 5–9% on white noise; in 2D, 0.33% on smoothed noise and 15.5% on white noise. Apparent pairs alone leave 1.7–50 times more (`docs/TECHNIQUES.md` §4.6).
 
-* Perseus is 1.1–4.4× faster than CubicalRipser on one thread and 1.1–4.4× on two: 3.4–4.4× on smoothed data and least on small 4D white noise, where the two are close. On one thread it is 7–49× faster than GUDHI.
-* Memory is similar to CubicalRipser's: higher on smoothed noise 192³ (two threads), lower elsewhere.
-* Q certified (the default, a proof: exact int64 arithmetic suffices on these inputs) costs 1.0–2.1× F_2.
+* Perseus is 1.5–3.7× faster than CubicalRipser on one thread and 1.4–3.7× on two: 2.0–3.7× on smoothed data and 1.4–1.8× on white noise. On one thread it is 11–52× faster than GUDHI.
+* Memory is similar to CubicalRipser's: up to a fifth higher on smoothed 3D noise, lower elsewhere.
+* Q certified (the default, a proof: exact int64 arithmetic suffices on these inputs) costs 1.0–2.6× F_2.
 * Not measured: more than two threads.
 
 ### Čech and alpha (measured 11 Dec 2026, 2-core Xeon)
@@ -465,7 +465,7 @@ On random and manifold data Perseus is 1.8–4× faster than GUDHI's fastest mod
 
 The torus row is the long-bar case: the lazy engine passes its budget and the explicit route at the certified threshold finishes (Cecher stops with an allocation failure under 6 GB). On 500 points on a 2-sphere in R¹⁰ through H2, Cecher runs out of 6 GB after 6 minutes; Perseus takes 8 s.
 
-**H2 and up since the vectorised enumeration** (26 Dec 2026, the machine of the Veločech table; whole commands, Q proved, medians of 3, one run where it takes over 20 s). The rows of the tables above from R⁶ on in degree 2 and 3 were measured before it. "Before" is the commit before, with one thread. All barcodes agree, except that the first program was stopped in the last row.
+**H2 and up since the vectorised enumeration** (26 Dec 2026, a 2-core Xeon @ 2.80 GHz; whole commands, Q proved, medians of 3, one run where it takes over 20 s). The rows of the tables above from R⁶ on in degree 2 and 3 were measured before it. "Before" is the commit before, with one thread. All barcodes agree, except that the first program was stopped in the last row.
 
 | input | degrees | before | now, 1 thread | now, 2 threads |
 |---|---|---|---|---|
@@ -483,52 +483,53 @@ The torus row is the long-bar case: the lazy engine passes its budget and the ex
 | uniform in the cube, 100 points, R⁸ | H≤3 | 1.37 s | 0.32 s | 0.27 s |
 | uniform in the cube, 25 points, R¹¹ | H≤10 | over 200 s (stopped) | 7.04 s | 3.78 s |
 
-**Against Veločech** (measured 26 Dec 2026; commit aeb92d6, F_2; a 2-core Xeon @ 2.80 GHz, another machine than above). `bench/cech_rd/vs_velocech.py`: whole commands, process start and files included, one thread each, medians of 3 runs, both built with `-march=native`. H≤1 is Veločech's program `velocech` (H1 only), H≤2 its `velocech_all_degrees`. The H1 and H2 barcodes agree bar for bar on every row. The last column is Veločech's time over that of Perseus with the Q barcode proved.
+**Against Veločech** (measured 1 Jan 2027; commit f39b2ce, F_2; a 2-core Xeon @ 2.30 GHz, another machine than above). `bench/cech_rd/vs_velocech.py`: whole commands, process start and files included, one thread each, medians of 3 runs, both built with `-march=native`. H≤1 is Veločech's program `velocech` (H1 only), H≤2 its `velocech_all_degrees`. The H1 and H2 barcodes agree bar for bar on every row. The last column is Veločech's time over that of Perseus with the Q barcode proved.
 
 | input | degrees | Perseus, Q proved | Perseus, F_2 | Veločech (F_2) | ratio |
 |---|---|---|---|---|---|
-| uniform in the cube, 1,000 points, R¹⁰ | H≤1 | 0.37 s | 0.33 s | 0.59 s | 1.6× |
-| uniform in the cube, 2,000 points, R¹⁰ | H≤1 | 1.19 s | 1.11 s | 2.09 s | 1.8× |
-| noisy sphere, 1,000 points, R¹⁰ | H≤1 | 0.56 s | 0.53 s | 1.24 s | 2.2× |
-| noisy sphere, 2,000 points, R¹⁰ | H≤1 | 2.22 s | 2.12 s | 4.96 s | 2.2× |
-| noisy flat 2-torus, 2,000 points, R¹⁰ | H≤1 | 0.64 s | 0.67 s | 1.45 s | 2.3× |
-| noisy flat 2-torus, 5,000 points, R¹⁰ | H≤1 | 5.88 s | 6.30 s | 14.65 s | 2.5× |
-| uniform in the cube, 1,000 points, R²⁰ | H≤1 | 1.57 s | 1.51 s | 4.56 s | 2.9× |
-| uniform in the cube, 300 points, R⁶⁰ | H≤1 | 0.24 s | 0.21 s | 0.74 s | 3.0× |
-| uniform in the cube, 3,000 points, R⁶ | H≤1 | 0.63 s | 0.61 s | 1.91 s | 3.0× |
-| uniform in the cube, 5,000 points, R³ | H≤1 | 0.12 s | 0.11 s | 4.33 s | 35.4× |
-| uniform in the cube, 5,000 points, R⁴ | H≤1 | 1.04 s | 1.00 s | 4.72 s | 4.5× |
-| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R³ | H≤1 | 0.10 s | 0.09 s | 4.68 s | 47.7× |
-| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | H≤1 | 3.11 s | 3.09 s | 6.73 s | 2.2× |
-| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R⁵⁰ | H≤1 | 1.63 s | 1.58 s | 2.48 s | 1.5× |
-| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | H≤1 | 4.33 s | 4.06 s | 5.48 s | 1.3× |
-| uniform in the cube, 5,000 points, R¹⁰ | H≤1 | 7.14 s | 6.93 s | 14.27 s | 2.0× |
-| noisy torus of R³ in R^d (noise 0.05), 10,000 points, R⁹ | H≤1 | 16.90 s | 17.34 s | 42.39 s | 2.5× |
-| noisy sphere, 5,000 points, R¹⁰ | H≤1 | 13.49 s | 12.89 s | 40.14 s | 3.0× |
-| uniform in the cube, 300 points, R⁸ | H≤2 | 0.91 s | 0.88 s | 3.10 s | 3.4× |
-| noisy flat 2-torus, 400 points, R⁶ | H≤2 | 3.29 s | 3.21 s | 6.44 s | 2.0× |
-| noisy sphere, 500 points, R⁵ | H≤2 | 0.41 s | 0.41 s | 13.35 s | 32× |
-| uniform in the cube, 300 points, R¹⁰ | H≤2 | 2.84 s | 2.77 s | 5.73 s | 2.0× |
-| 2-sphere, 200 points, R¹⁰ | H≤2 | 0.49 s | 0.48 s | 0.95 s | 1.9× |
-| 2-sphere, 500 points, R¹⁰ | H≤2 | 8.01 s | 8.41 s | 23.31 s | 2.9× |
+| uniform in the cube, 1,000 points, R¹⁰ | H≤1 | 0.27 s | 0.24 s | 0.36 s | 1.34× |
+| uniform in the cube, 2,000 points, R¹⁰ | H≤1 | 0.86 s | 0.82 s | 1.36 s | 1.57× |
+| noisy sphere, 1,000 points, R¹⁰ | H≤1 | 0.39 s | 0.37 s | 0.68 s | 1.73× |
+| noisy sphere, 2,000 points, R¹⁰ | H≤1 | 1.47 s | 1.45 s | 3.03 s | 2.1× |
+| noisy flat 2-torus, 2,000 points, R¹⁰ | H≤1 | 0.43 s | 0.43 s | 1.11 s | 2.6× |
+| noisy flat 2-torus, 5,000 points, R¹⁰ | H≤1 | 4.44 s | 4.56 s | 10.85 s | 2.4× |
+| uniform in the cube, 1,000 points, R²⁰ | H≤1 | 1.16 s | 1.05 s | 1.98 s | 1.71× |
+| uniform in the cube, 300 points, R⁶⁰ | H≤1 | 0.16 s | 0.14 s | 0.18 s | 1.16× |
+| uniform in the cube, 3,000 points, R⁶ | H≤1 | 0.52 s | 0.51 s | 1.43 s | 2.7× |
+| uniform in the cube, 5,000 points, R³ | H≤1 | 0.09 s | 0.08 s | 3.25 s | 36× |
+| uniform in the cube, 5,000 points, R⁴ | H≤1 | 0.85 s | 0.83 s | 3.57 s | 4.2× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R³ | H≤1 | 0.07 s | 0.07 s | 3.65 s | 50× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | H≤1 | 2.28 s | 2.20 s | 5.40 s | 2.4× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R⁵⁰ | H≤1 | 0.86 s | 0.84 s | 1.31 s | 1.52× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | H≤1 | 1.75 s | 1.71 s | 1.90 s | 1.09× |
+| uniform in the cube, 5,000 points, R¹⁰ | H≤1 | 5.39 s | 4.48 s | 9.07 s | 1.68× |
+| noisy torus of R³ in R^d (noise 0.05), 10,000 points, R⁹ | H≤1 | 12.24 s | 12.24 s | 31.77 s | 2.6× |
+| noisy sphere, 5,000 points, R¹⁰ | H≤1 | 8.99 s | 8.62 s | 22.06 s | 2.5× |
+| uniform in the cube, 300 points, R⁸ | H≤2 | 0.70 s | 0.69 s | 2.18 s | 3.1× |
+| noisy flat 2-torus, 400 points, R⁶ | H≤2 | 2.23 s | 2.23 s | 3.96 s | 1.78× |
+| noisy sphere, 500 points, R⁵ | H≤2 | 0.32 s | 0.31 s | 7.85 s | 25× |
+| uniform in the cube, 300 points, R¹⁰ | H≤2 | 1.93 s | 1.90 s | 3.38 s | 1.75× |
+| 2-sphere, 200 points, R¹⁰ | H≤2 | 0.38 s | 0.38 s | 0.59 s | 1.56× |
+| 2-sphere, 500 points, R¹⁰ | H≤2 | 5.89 s | 5.98 s | 17.97 s | 3.1× |
 
 In R³ Perseus uses its Delaunay engine, not the edge engine. The margin is least where points nearly fill a high-dimensional space with noise (the torus in R¹⁰⁰).
 
-With two threads each (`BENCH_THREADS=2`, all cores of this machine; Veločech uses them for the distances, the edge engine also for planning the visits), H≤1, 26 Dec 2026:
+With two threads each (`BENCH_THREADS=2`, all cores of this machine; Veločech uses them for the distances, the edge engine also for planning the visits), H≤1, 1 Jan 2027:
 
 | input | Perseus, Q proved | Veločech (F_2) | ratio |
 |---|---|---|---|
-| uniform in the cube, 2,000 points, R¹⁰ | 0.89 s | 1.88 s | 2.1× |
-| noisy sphere, 2,000 points, R¹⁰ | 1.58 s | 4.60 s | 2.9× |
-| noisy flat 2-torus, 2,000 points, R¹⁰ | 0.44 s | 1.33 s | 3.0× |
-| uniform in the cube, 1,000 points, R²⁰ | 1.33 s | 4.33 s | 3.3× |
-| uniform in the cube, 3,000 points, R⁶ | 0.49 s | 1.70 s | 3.5× |
-| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | 2.60 s | 5.59 s | 2.2× |
-| noisy flat 2-torus, 5,000 points, R¹⁰ | 4.16 s | 13.80 s | 3.3× |
-| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | 2.24 s | 6.51 s | 2.9× |
-| uniform in the cube, 5,000 points, R¹⁰ | 5.17 s | 13.60 s | 2.6× |
+| uniform in the cube, 2,000 points, R¹⁰ | 0.64 s | 1.15 s | 1.80× |
+| noisy sphere, 2,000 points, R¹⁰ | 1.09 s | 2.79 s | 2.6× |
+| noisy flat 2-torus, 2,000 points, R¹⁰ | 0.27 s | 0.95 s | 3.5× |
+| uniform in the cube, 1,000 points, R²⁰ | 0.87 s | 1.85 s | 2.1× |
+| uniform in the cube, 3,000 points, R⁶ | 0.36 s | 1.06 s | 2.9× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R⁵⁰ | 0.55 s | 1.10 s | 2.0× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | 1.14 s | 1.66 s | 1.46× |
+| noisy flat 2-torus, 5,000 points, R¹⁰ | 2.55 s | 9.26 s | 3.6× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | 1.29 s | 3.98 s | 3.1× |
+| uniform in the cube, 5,000 points, R¹⁰ | 3.28 s | 8.11 s | 2.5× |
 
-The reductions themselves run in order, so the gain from a second thread is 1.1–1.7×. More than two threads were not measured.
+The reductions themselves run in order, so the gain from a second thread is 1.3–1.8×. More than two threads were not measured.
 
 ### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
 
@@ -805,7 +806,7 @@ Two things differ from the old programs:
 * **F:** certificate regressions with exact expected answers in auto, fast and proved mode. These include inputs built so that a pivot vanishes or looks like a unit modulo fixed primes, a 98-bit bad prime, and products of large primes that are only classified as groups.
 * **Python:** `tests/test_python.py` runs every entry point of the module against the command line, in every certificate mode.
 * **G:** the implicit cubical engines against the explicit complex and against each other (1–4 dimensions, periodic axes, absent cells, zero-length bars, 4D white noise and quantised fields), and the sparse Rips route against the dense engine.
-* **Cubical engines:** `make test-cubical` (`tests/t_cubical_morse.cpp`) runs the discrete-gradient engine against the classic one on random grids with heavy ties, absent cells and nearly distinct values. It compares barcodes over F_2, F_3, F_5 and Q (int64 and multi-modular), with and without zero-length bars, and from every degree with clearing data. It also compares certificates in auto and fast mode. It checks the Morse complex itself: every column is recomputed by recursion over gradient paths, along with the filtration order, δδ = 0, and the apparent pairs. The complex must be the same for one and for three threads, and the lock-free reduction must give the bars, clearing data and pivot values of the serial one over F_2, F_3, a 62-bit prime field and Q. It also covers degenerate shapes (axes of length 0, 1 and 2, very elongated grids, a single cube, grids entirely absent or constant) and the int64 guard: with the bound on path sums lowered, the engine must refuse, and the default must fall back to the classic engine.
+* **Cubical engines:** `make test-cubical` (`tests/t_cubical_morse.cpp`) runs the discrete-gradient engine against the classic one on random grids with heavy ties, absent cells and nearly distinct values. It compares barcodes over F_2, F_3, F_5 and Q (int64 and multi-modular), with and without zero-length bars, and from every degree with clearing data. It also compares certificates in auto and fast mode. It checks the matching of random block patterns from the definition (acyclic, and as few critical cells as homology allows). It checks the Morse complex itself: every column is recomputed by recursion over gradient paths, along with the filtration order, δδ = 0, and the apparent pairs. The complex must be the same for one and for three threads, and the lock-free reduction must give the bars, clearing data and pivot values of the serial one over F_2, F_3, a 62-bit prime field and Q. It also covers degenerate shapes (axes of length 0, 1 and 2, very elongated grids, a single cube, grids entirely absent or constant) and the int64 guard: with the bound on path sums lowered, the engine must refuse, and the default must fall back to the classic engine.
 * **Chain complexes, simplicial sets, magnitude, Laurent:** `make test-chain`. `tests/t_chain.cpp`: Smith forms (with the bigint fallback), integral homology and images on RP^2 and two-stage filtrations, minimal spheres, torus, Klein bottle, RP^2 as simplicial sets, BZ/2, BZ/3, BS_3 (H_3 = Z/6), nerves with non-identity endomorphisms, suspensions, weighted poset nerves against order complexes, and on random complexes that the algebraic Morse reduction preserves barcodes over F_2, F_3, F_5 and Q, bad primes, integral homology and every image. `tests/t_magnitude.cpp`: the integral answer reduced by universal coefficients against field reductions of the unreduced complexes (trees, cycles, random graphs, directed and not), and the Z/2 of the Kaneta–Yoshinaga graph of RP^2. `tests/t_laurent.cpp`: Alexander polynomials of knots by Fox calculus, Z[t, t^-1]/(2, t + 1), the cylinder covering the torus, and on random complexes the Q(t) and F_p(t) barcodes against the rank function, the bad irreducibles against evaluation at t = t0 through the explicit engine, and the homology over Q[t, t^-1] and F_p[t, t^-1] against evaluation. `tests/t_howell.cpp`: the Howell sweeps against plain F_p reductions (pairs) and brute-force enumeration of spans modulo p^k (lengths), in one-word and BigInt arithmetic. `tests/t_smith.cpp`: dense Smith forms on A = U D V with random unimodular U, V (or signed permutations, which keep D sparse), so the answer is known by construction, in every shape and rank: small chains, Z/q ⊕ Z/q and Z/q_2 ⊕ Z/(q_1 q_2)^2 with q large, large smooth parts (up to 2^70 in one factor), s_1 = … = s_r, unimodular and zero matrices, diagonals not in chain form, companion blocks with determinants of hundreds of bits (one or several copies), and a prime of the rank profile that divides every minor. The Python suite checks torsion trajectories against a Smith form at every t on random chain complexes, and that sweeps and reruns classify alike.
 * **Finite groups:** `make test-pcgroup`. `tests/t_pcgroup.cpp`: closed forms (cyclic groups of composite order, elementary abelian groups and their rings, generalised quaternion groups to order 64, dihedral groups against Handel's formula, S_3), the Künneth formula on direct products (mixed primes and mixed relative orders), universal coefficients between the integral and the mod-p engines for every group and every prime dividing its order, H_n(G; Z) against HAP for 12 groups of orders 8–32 (A_4, S_4 and SL(2,3) among them), mod-2 and mod-3 rings (dimensions and generator degrees) against the Green–King database through degree 10 for SmallGroup(64, 138), (128, 1000), (27, 3) and (27, 4), the F_p splitting (its cycles and cocycles are dual bases) and agreement of the two product modes, and rejection of tables that are not groups and sequences that are not pcgs; and the Sylow route: H_n(G; Z) against HAP for A_5, PSL(2,7), A_6, A_7 and M_11, mod-p rings against the Green–King database and the literature (M_11 and M_12 mod 2, A_5 mod 2 and 5, PSL(2,7) mod 7), universal coefficients between its integral and mod-p results for every prime, agreement with the direct engine on S_4, GL(2,3) and (C4 × C4) : S3, and rejection of inconsistent inputs; and maps and persistence: Ellis–King's lower central persistence matrix of D_64, 18 series (quotient series L, L_p, D, Z and subgroup series of groups of orders 16 to 81) against HAP's persistence matrices in degrees 1 to 3 (and all 341 such series of the groups of orders 16, 27, 32 and 81 in a one-off sweep), functoriality, naturality of cup products under the induced maps, and rejection of maps that are not homomorphisms.
 * **Čech / alpha:** `make test-cech` (`tests/t_cech3.cpp`, `tests/t_cechd.cpp`, `tests/t_cech_h1.cpp`, `tests/t_cech_plane.cpp`, `tests/t_cech_robust.cpp`) compares the Čech engine with a brute-force Čech complex (every simplex up to dimension 3 with its smallest enclosing ball) over F_2, F_3 and Q, bad primes included, on generic points, small integers, grids, cospherical, coplanar, collinear and repeated points and an FCC lattice piece. It also checks invariance under permuting and rescaling the points, the three value scales, and d∘d = 0 over Z. `bench/vs_gudhi_cech.py` compares with GUDHI's exact alpha complex on the benchmark inputs.

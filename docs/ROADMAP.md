@@ -188,6 +188,14 @@ The first items came from an external review of `main` at `5716401`; Vidit asked
 * Lessons: compare with a build **without** `-march=native`, which is what the wheels are; `make` does not rebuild when only the flags change (use `make -B`). A faster matching with another cell order made V-paths 30% longer and was dropped.
 * Not measured: more than two cores. Serial parts left: the union-finds of degrees 0 and d−1, sorting the critical cells within one dimension, collecting the bars.
 
+## 4D white noise (31 Dec 2026, branch `cubical-noise-4d`)
+
+* Why: CubicalRipser 0.1.1 (27 Dec 2026) is 20–25% faster than 0.1.0 and had overtaken us on 4D white noise.
+* A profile showed about 950 instructions and 12 mispredicted branches per path cell, few cache misses, and false sharing between the threads' scratch vectors. `docs/TECHNIQUES.md` §4.6 describes the element matching and the new path walk.
+* The choice of matching matters twice: for the time to find it and for the length of the V-paths. Measure "path cells visited" (`PERSEUS_DEBUG=1`) with any change to it.
+* **Mutation check:** 12 deliberate bugs. Nine are caught by `tests/t_cubical_morse.cpp` with 300 trials. The other three only delay the merging of paths that meet: the sums cannot change, only the time.
+* **Next, if needed:** the reduction in degree 1 is now the largest part on 48⁴ (long columns), then the paths.
+
 ## Čech, after the edge engine (26 Dec 2026)
 
 * H1 with long bars in high dimension is settled by `cech_h1.hpp` (TECHNIQUES 4.13). H2 and H3 with long bars in d ≥ 7 are fast up to about 1,000 (H2) and 200 (H3) points, by brute force made cheap (`cech_dense.hpp`, TECHNIQUES 4.16, 26 Dec 2026). That is still n^4 and n^5. Beyond, the sweep of 4.13 (visit each cell at a lower bound for its critical cofaces, park it when it outlives the limit) should extend to triangles, with the scan of 4.16 as its kernel; the other plan is the duality in `docs/CECH_LONG_BARS.md` on branch `note-cech-long-bars`.
