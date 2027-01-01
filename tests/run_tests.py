@@ -421,6 +421,27 @@ def section_F():
     check("F seeds: the reported seed reproduces a fresh run", r["guarantee"]["moduli"] == f1["guarantee"]["moduli"])
 
 # ---------------------------------------------------------------- G. new engines vs explicit references
+def section_H():
+    """Malformed numbers are refused, never read up to the first character that does not fit; well-formed input is read as before."""
+    d = tempfile.mkdtemp()
+    def go(fmt, text, *opts):
+        p = os.path.join(d, "x"); open(p, "w").write(text)
+        return subprocess.run([PERSEUS, fmt, p, *opts], capture_output=True, text=True)
+    sq = "0 0\n0 0\n"
+    bad = [("cells", sq + "1 1 0:2 1:-2\n", "colon"), ("cells", sq + "1 1 0 2.5 1 -2\n", "'2.5'"), ("cells", sq + "1 1 0 2 1 -2x\n", "'-2x'"), ("cells", sq + "1.7 1 0 2 1 -2\n", "'1.7'"),
+           ("cells", sq + "1 1x 0 2 1 -2\n", "'1x'"), ("cells", sq + "1 1 0 2 1 99999999999999999999\n", "64 bits"), ("cells", "0 0\n0 0 7\n", "expected dim birth"),
+           ("simplices", "0 0\n1 0\n0 1 2x\n", "'2x'"), ("flag", "0 1 2x\n1 2 3\n", "'2x'"), ("flag", "0 1:0\n0 1 2\n", "'1:0'"), ("points", "0 1\n1 1:5\n2 2\n", "'1:5'"), ("points", "0 1\n1 1.5.2\n", "'1.5.2'"),
+           ("matrix", "0 1x\n1 0\n", "'1x'"), ("matrix", "0 1 2\n1 0\n2\n", "too few"), ("lower-distance", "1\n2x 3\n", "'2x'"), ("cubical", "2 2y\n1 2 3 4\n", "'2y'"), ("cubes", "0 0 1z\n", "'1z'"),
+           ("sset", "0 0\n1 1.5q 0 0\n", "'1.5q'"), ("sset", "0 0\n1 1 0 0\n2 2 1 0@0x 1\n", "'0x'"), ("laurent", "0 0\n1 1 0x:1-t\n", "'0x'")]
+    for fmt, text, want in bad:
+        r = go(fmt, text); check(f"H refused: {fmt} {want}", r.returncode > 0 and "error" in r.stderr and want in r.stderr and not r.stdout.strip(), r.stderr[:200])
+    good = [("cells", "# c\n0 0\n\n0 0\n1 1 0 2 1 -2\n"), ("cells", "0 -1e3\n0 0.5\n1 inf 0 1 1 -1\n"), ("simplices", "a 0\nb,0\na,b,1\n"), ("flag", "0 1 2\n1 2 3.5e0\n"), ("points", "0,1\n1;1 # c\n2 2"),
+            ("points", "0\t1\r\n+1 1e-3\r\n"), ("matrix", "0,1;2\n1 0 3\n2 3 0\n"), ("lower-distance", "1\n2,3\n"), ("sset", "0 0\n1 1 0 0\n"), ("laurent", "0 0\n1 1 0:1-t\n")]
+    for fmt, text in good:
+        r = go(fmt, text); check(f"H read: {fmt}", r.returncode == 0, r.stderr[:200])
+    for o in (["--maxdim", "foo"], ["--maxdim", "1x"], ["--threshold", "1,5"], ["--threads", "2.5"], ["--coeff", "7x"], ["--fp", "3,5x"]):
+        r = go("points", "0 1\n1 1\n2 2\n", *o); check("H option " + " ".join(o), r.returncode > 0 and r.stderr.strip() != "", str(r.returncode) + r.stderr[:200])
+
 def section_G(trials=60):
     import numpy as np
     rnd = random.Random(5); rng = np.random.default_rng(5)
@@ -532,7 +553,7 @@ def section_G(trials=60):
 
 
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["A", "B", "C", "D", "E", "F", "G"]
+    which = sys.argv[1:] or ["A", "B", "C", "D", "E", "F", "G", "H"]
     for s in which:
         print(f"=== section {s}", flush=True)
         if s.startswith("A:"): section_A(s[2:].split(","))

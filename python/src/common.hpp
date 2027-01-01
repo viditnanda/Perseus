@@ -195,7 +195,7 @@ inline py::dict solve(const B& be, const SolveOpts& o, Solved* keep = nullptr, c
             res["torsion"] = tor;
         }
     } else {
-        uint64_t p = std::stoull(o.coeff);
+        uint64_t p = to_uint64(o.coeff);
         if (!is_prime64(p)) throw std::invalid_argument("coeff must be 'Q' or a prime");
         // a run for cycles or cocycles records the pairing as it goes
         Barcode b; { py::gil_scoped_release nogil; b = pair ? pair(p) : run_field(be, p, 0, be.maxdim(), nullptr).bars; }

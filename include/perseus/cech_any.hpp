@@ -27,6 +27,7 @@
 // explicit_certified(), passing LazyBackend::max_critical_r2().
 #pragma once
 #include "cechd.hpp"
+#include "parse_num.hpp"
 #include "cech_h1.hpp"
 #include "cech_plane.hpp"
 #include "explicit_engine.hpp"
@@ -144,7 +145,7 @@ inline bool homology_vanishes(const FilteredComplex& C, int maxdim, const Choose
     std::string co = opt.coeff;
     bool qmode = co.empty() || co == "Q" || co == "q" || co == "0";
     std::vector<uint64_t> fields = opt.fp;
-    if (!qmode) fields.push_back(std::stoull(co));
+    if (!qmode) fields.push_back(to_uint64(co));
     if (!noinf(run_field(be, 2, 0, md, nullptr).bars)) return false;      // cheap screen: rank H_k <= dim over F_2
     for (uint64_t p : fields) if (p != 2 && !noinf(run_field(be, p, 0, md, nullptr).bars)) return false;
     if (qmode || !opt.fp.empty()) {

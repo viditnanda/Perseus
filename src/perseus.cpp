@@ -28,7 +28,7 @@
 
 using namespace perseus;
 
-#define PERSEUS_VERSION "6.1.0"   // keep in step with python/pyproject.toml, python/perseus/__init__.py, CITATION.cff
+#define PERSEUS_VERSION "6.2.0"   // keep in step with python/pyproject.toml, python/perseus/__init__.py, CITATION.cff
 
 static const char* USAGE =
 "Perseus 6: persistent homology over Q with every bad prime certified, or over any F_p.\n"
@@ -378,7 +378,7 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
         auto res = certify(be, co);
         main_bars = res.first.bars; cert = res.second;
     } else {
-        uint64_t p = std::stoull(coeff);
+        uint64_t p = to_uint64(coeff);
         if (!is_prime64(p)) { fprintf(stderr, "--coeff: %llu is not a prime\n", (unsigned long long)p); return 2; }
         main_bars = cspec.pair ? cspec.pair(p) : run_field(be, p, 0, be.maxdim(), nullptr).bars;
     }
@@ -431,7 +431,7 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
     CycleOutput cyc;
     for (int co = 0; co < 2; ++co) if (co ? o.cocycles : o.cycles) {
         cycles::Request rq; rq.co = co; rq.min_length = o.cycle_min;
-        cyc.push_back({co ? "cocycles" : "cycles", cspec.compute(qmode ? &cert : nullptr, qmode ? 0 : std::stoull(coeff), main_bars, rq)});
+        cyc.push_back({co ? "cocycles" : "cycles", cspec.compute(qmode ? &cert : nullptr, qmode ? 0 : to_uint64(coeff), main_bars, rq)});
         auto& c = cyc.back().second;
         if (o.stats) fprintf(stderr, "  [pairing over F_%llu %.3f s, %s %.3f s (%s)]\n", (unsigned long long)c.pairing_prime, c.seconds_pairing, cyc.back().first, c.seconds_cycles, c.arithmetic.c_str());
     }
@@ -469,7 +469,7 @@ static int solve(const B& be, const Opts& o, const IntegralSpec& ispec = Integra
     return 0;
 }
 
-int main(int argc, char** argv) {
+static int perseus_main(int argc, char** argv) {
     if (argc == 2 && (std::string(argv[1]) == "--version" || std::string(argv[1]) == "-V")) { puts("perseus " PERSEUS_VERSION); return 0; }
     if (argc == 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) { fputs(USAGE, stdout); return 0; }
     if (argc < 3) { fputs(USAGE, stderr); return 1; }
@@ -478,17 +478,17 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         auto val = [&]() -> std::string { if (i + 1 >= argc) { fprintf(stderr, "%s needs a value\n", a.c_str()); exit(1); } return argv[++i]; };
         if (a == "--coeff") o.coeff = val();
-        else if (a == "--fp") { std::string v = val(); for (char& c : v) if (c == ',') c = ' '; for (auto& t : split_ws(v)) o.fp.push_back(std::stoull(t)); }
-        else if (a == "--maxdim") o.maxdim = std::stoi(val());
-        else if (a == "--periodic") { std::string v = val(); for (char& ch : v) if (ch == ',') ch = ' '; for (auto& t : split_ws(v)) o.periodic.push_back(std::stoi(t)); }
-        else if (a == "--threshold") o.threshold = std::stod(val());
+        else if (a == "--fp") { std::string v = val(); for (char& c : v) if (c == ',') c = ' '; for (auto& t : split_ws(v)) o.fp.push_back(to_uint64(t)); }
+        else if (a == "--maxdim") o.maxdim = to_int(val(), a);
+        else if (a == "--periodic") { std::string v = val(); for (char& ch : v) if (ch == ',') ch = ' '; for (auto& t : split_ws(v)) o.periodic.push_back(to_int(t, a)); }
+        else if (a == "--threshold") o.threshold = to_double(val(), a);
         else if (a == "--no-classify") o.classify = false;
         else if (a == "--mode") { o.mode = val(); if (o.mode != "auto" && o.mode != "fast" && o.mode != "proved") { fprintf(stderr, "--mode: auto, fast or proved\n"); return 1; } }
         else if (a == "--proved") o.mode = "proved";
-        else if (a == "--target") o.target = std::stod(val());
+        else if (a == "--target") o.target = to_double(val(), a);
         else if (a == "--seed") { o.seed = val(); parse_seed(o.seed); }
         else if (a == "--zero-length") o.zero = true;
-        else if (a == "--threads") o.threads = std::stoi(val());
+        else if (a == "--threads") o.threads = to_int(val(), a);
         else if (a == "--engine") o.engine = val();
         else if (a == "--filtration") { o.filtration = val(); for (char& ch : o.filtration) ch = (char)tolower(ch); if (o.filtration != "rips" && o.filtration != "cech" && o.filtration != "alpha") { fprintf(stderr, "--filtration: rips, cech or alpha\n"); return 1; } }
         else if (a == "--scale") o.scale = val();
@@ -500,17 +500,17 @@ int main(int argc, char** argv) {
         else if (a == "--torsion") o.torsion = true;
         else if (a == "--cycles") o.cycles = true;
         else if (a == "--cocycles") o.cocycles = true;
-        else if (a == "--cycle-min-length") { o.cycle_min = std::stod(val()); if (!(o.cycle_min >= 0)) { fprintf(stderr, "--cycle-min-length: a number >= 0\n"); return 1; } }
+        else if (a == "--cycle-min-length") { o.cycle_min = to_double(val(), a); if (!(o.cycle_min >= 0)) { fprintf(stderr, "--cycle-min-length: a number >= 0\n"); return 1; } }
         else if (a == "--classify-by") { o.classify_by = val(); if (o.classify_by != "auto" && o.classify_by != "sweep" && o.classify_by != "rerun") { fprintf(stderr, "--classify-by: auto, sweep or rerun\n"); return 1; } }
-        else if (a == "--image") { std::string v = val(); for (char& ch : v) if (ch == ',') ch = ' '; auto t = split_ws(v); if (t.size() != 2) { fprintf(stderr, "--image s,t\n"); return 1; } o.image = true; o.img_s = std::stod(t[0]); o.img_t = std::stod(t[1]); }
+        else if (a == "--image") { std::string v = val(); for (char& ch : v) if (ch == ',') ch = ' '; auto t = split_ws(v); if (t.size() != 2) { fprintf(stderr, "--image s,t\n"); return 1; } o.image = true; o.img_s = to_double(t[0], a); o.img_t = to_double(t[1], a); }
         else if (a == "--no-reduce") o.reduce = false;
-        else if (a == "--lmax") o.lmax = std::stoi(val());
-        else if (a == "--ring") o.ring = std::stoi(val());
+        else if (a == "--lmax") o.lmax = to_int(val(), a);
+        else if (a == "--ring") o.ring = to_int(val(), a);
         else if (a == "--no-homology") o.pc_homology = false;
         else if (a == "--all-products") o.all_products = true;
         else if (a == "--keep-pcgs") o.keep_pcgs = true;
         else if (a == "--directed") o.directed = true;
-        else if (a == "--pairs") { std::string v = val(); for (char& ch : v) if (ch == ',') ch = ' '; auto t = split_ws(v); if (t.size() % 2) { fprintf(stderr, "--pairs s,t,...\n"); return 1; } for (size_t i = 0; i < t.size(); i += 2) o.pairs.push_back({std::stoi(t[i]), std::stoi(t[i + 1])}); }
+        else if (a == "--pairs") { std::string v = val(); for (char& ch : v) if (ch == ',') ch = ' '; auto t = split_ws(v); if (t.size() % 2) { fprintf(stderr, "--pairs s,t,...\n"); return 1; } for (size_t i = 0; i < t.size(); i += 2) o.pairs.push_back({to_int(t[i], a), to_int(t[i + 1], a)}); }
         else if (a == "-h" || a == "--help") { fputs(USAGE, stdout); return 0; }
         else pos.push_back(a);
     }
@@ -671,7 +671,7 @@ int main(int argc, char** argv) {
             pcg::PcSeriesData Dt = pcg::parse_pcseries(text);
             int md = o.maxdim >= 0 ? o.maxdim : 4;
             int p = 0;
-            if (!o.coeff.empty() && o.coeff != "Q" && o.coeff != "q") p = (int)std::stoul(o.coeff);
+            if (!o.coeff.empty() && o.coeff != "Q" && o.coeff != "q") p = (int)to_uint64(o.coeff);
             else {                                         // the prime of the groups, when they are p-groups of one prime
                 std::set<int> ps; for (auto& G : Dt.groups) { int n = G.n; for (int q = 2; q <= n; ++q) if (n % q == 0) { ps.insert(q); while (n % q == 0) n /= q; } }
                 if (ps.size() != 1) { fprintf(stderr, "pcseries: the groups are not p-groups of a single prime; give the field with --coeff p\n"); return 2; }
@@ -782,7 +782,7 @@ int main(int argc, char** argv) {
             while (std::getline(is, line)) {
                 size_t h = line.find('#'); if (h != std::string::npos) line.resize(h);
                 for (char& ch : line) if (ch == ',') ch = ' ';
-                for (auto& t : split_ws(line)) tok.push_back(std::stoll(t));
+                for (auto& t : split_ws(line)) tok.push_back(to_int64(t));
             }
             size_t at = 0;
             auto next = [&]() { if (at >= tok.size()) throw std::runtime_error("pcgroup: the file ends early"); return tok[at++]; };
@@ -871,7 +871,7 @@ int main(int argc, char** argv) {
         else if (f == "magnitude") {
             // edge list: "u v" per line (0-based vertices); MH_{k,l} for l <= lmax with torsion
             std::vector<std::pair<int, int>> E; std::string line; int n = 0;
-            while (std::getline(is, line)) { if (line.empty() || line[0] == '#') continue; for (char& ch : line) if (ch == ',') ch = ' '; auto t = split_ws(line); if (t.size() < 2) continue; int a = std::stoi(t[0]), b = std::stoi(t[1]); E.push_back({a, b}); n = std::max(n, std::max(a, b) + 1); }
+            while (std::getline(is, line)) { if (line.empty() || line[0] == '#') continue; for (char& ch : line) if (ch == ',') ch = ' '; auto t = split_ws(line); if (t.size() < 2) continue; int a = to_int(t[0]), b = to_int(t[1]); E.push_back({a, b}); n = std::max(n, std::max(a, b) + 1); }
             MagGraph G(n, E, o.directed);
             MagResult R = magnitude_homology(G, o.lmax, o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency()), o.pairs);
             if (o.print == "json") {
@@ -1002,4 +1002,9 @@ int main(int argc, char** argv) {
     } catch (std::exception& e) {
         fprintf(stderr, "error: %s\n", e.what()); return 2;
     }
+}
+
+int main(int argc, char** argv) {
+    try { return perseus_main(argc, argv); }
+    catch (const std::exception& e) { fprintf(stderr, "error: %s\n", e.what()); return 2; }
 }

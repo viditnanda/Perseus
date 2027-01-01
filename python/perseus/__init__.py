@@ -31,7 +31,7 @@ prime factor of its key. See docs/CERTIFICATE.md.
 from ._perseus import rips, cech, flag, cells, simplices, cubical, simplicial_set, nerve, bar_construction, magnitude, laurent, pc_group, finite_group, pc_series
 
 __all__ = ["rips", "cech", "alpha", "flag", "cells", "simplices", "cubical", "simplicial_set", "nerve", "bar_construction", "magnitude", "laurent", "pc_group", "read_pcgroup", "finite_group", "read_sylow", "pc_series", "read_pcseries", "bad_primes"]
-__version__ = "6.1.0"
+__version__ = "6.2.0"
 
 
 def bad_primes(result):

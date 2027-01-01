@@ -14,7 +14,7 @@ The Q reduction is exact, so the certificate is a proof: int64 arithmetic while 
 
 Perseus 6 is a rewrite from scratch. It does not read the old Perseus 4/5 input formats directly; `tools/convert_legacy.py` turns old files into new ones (see [Old Perseus files](#old-perseus-files)).
 
-**New to Perseus?** [`examples/`](examples/README.md) has ten short examples, each as a shell script and as a Python script, from point clouds and images to integral homology, magnitude homology and finite groups. What changed since 6.0 is in [CHANGELOG.md](CHANGELOG.md).
+**New to Perseus?** [`examples/`](examples/README.md) has twelve short examples, each as a shell script and as a Python script, from point clouds and images to integral homology, magnitude homology and finite groups. What changed since 6.0 is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
@@ -531,37 +531,70 @@ With two threads each (`BENCH_THREADS=2`, all cores of this machine; Veločech u
 
 The reductions themselves run in order, so the gain from a second thread is 1.3–1.8×. More than two threads were not measured.
 
-### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
+### Vietoris–Rips (measured 1 Jan 2027, 2-core Xeon @ 2.1 GHz)
 
-`bench/rips_race.py`, on Ripser's benchmark inputs (the README of the script lists them). The Perseus and Ripser times are for the command line, including process start and reading the file; RedZeD (redzed-tda 0.1.1, which has no command line) is timed in-process around the call, with the matrix already in memory, and its memory is the peak RSS of the Python process. Best of three runs below 10 s. Every barcode agrees with Perseus's F_2 barcode.
+`bench/rips_race.py`, on Ripser's benchmark inputs (the README of the script lists them): whole commands for Perseus and Ripser, process start and reading the file included, with default threads. RedZeD (redzed-tda 0.1.1, which has no command line) is timed in-process around the call, with the matrix already in memory; its memory is the peak RSS of the Python process and is left out where the input adds nothing to it. The last column is the time of GUDHI's edge collapse followed by Ripser on the collapsed graph. Every barcode agrees with Perseus's F_2 barcode.
 
-| case | Perseus 6.1, Q certified | Perseus 6.1, F_2 | Ripser 1.2 (F_2) | RedZeD (F_2) |
-|---|---|---|---|---|
-| sphere H≤2 | 0.49 s / 109 MB | 0.47 s / 84 MB | 0.96 s / 103 MB | 0.24 s / 45 MB |
-| o3_1024 H≤3 | 0.08 s / 20 MB | 0.06 s / 19 MB | 2.66 s / 22 MB | 0.96 s / 149 MB |
-| o3_4096 H≤1 | 0.34 s / 133 MB | 0.28 s / 132 MB | 1.33 s / 68 MB | 0.31 s / 384 MB |
-| o3_4096 H≤3 | 0.38 s / 153 MB | 0.32 s / 153 MB | 51.2 s / 244 MB | 31.4 s / 1.6 GB |
-| random16 H≤1 | < 0.01 s / 6 MB | < 0.01 s / 5 MB | < 0.01 s / 4 MB | < 0.01 s |
-| random16 H≤7 | < 0.01 s / 6 MB | < 0.01 s / 6 MB | 8.10 s / 124 MB | 6.19 s / 763 MB |
-| fractal H≤1 | 0.04 s / 12 MB | 0.04 s / 12 MB | 0.09 s / 13 MB | 0.01 s |
-| fractal H≤2 | 0.03 s / 12 MB | 0.03 s / 12 MB | 7.78 s / 13 MB | 1.82 s |
-| dragon H≤1 | 0.59 s / 101 MB | 0.60 s / 100 MB | 1.93 s / 198 MB | 0.18 s |
-| randdist180 H≤1 | 0.04 s / 8 MB | 0.02 s / 7 MB | 1.68 s / 102 MB | 0.01 s |
+| case | Perseus, Q certified | Perseus, F_2 | Ripser 1.2 (F_2) | RedZeD (F_2) | GUDHI edge collapse + Ripser |
+|---|---|---|---|---|---|
+| sphere H≤2 | 0.01 s / 11 MB | 0.01 s / 7 MB | 0.74 s / 103 MB | 0.19 s / 47 MB | 1.24 s |
+| o3_1024 H≤3 | 0.06 s / 23 MB | 0.04 s / 22 MB | 1.71 s / 22 MB | 0.94 s / 152 MB | 0.16 s |
+| o3_4096 H≤1 | 0.17 s / 142 MB | 0.15 s / 144 MB | 1.13 s / 68 MB | 0.33 s / 385 MB | – |
+| o3_4096 H≤3 | 0.51 s / 188 MB | 0.34 s / 186 MB | 35.6 s / 244 MB | 31.6 s / 1.6 GB | 1.30 s |
+| random16 H≤1 | < 0.01 s / 6 MB | < 0.01 s / 6 MB | < 0.01 s / 4 MB | < 0.01 s | – |
+| random16 H≤7 | < 0.01 s / 7 MB | < 0.01 s / 7 MB | 6.36 s / 124 MB | 6.19 s / 764 MB | 0.02 s |
+| fractal H≤1 | < 0.01 s / 11 MB | < 0.01 s / 11 MB | 0.16 s / 25 MB | 0.02 s | – |
+| fractal H≤2 | 0.14 s / 21 MB | 0.12 s / 14 MB | 7.08 s / 28 MB | 1.92 s | 4.90 s |
+| dragon H≤1 | 0.11 s / 81 MB | 0.11 s / 81 MB | 1.90 s / 198 MB | 0.13 s | 18.3 s |
+| randdist180 H≤1 | 0.01 s / 10 MB | < 0.01 s / 8 MB | 0.91 s / 55 MB | 0.01 s | – |
 
-RedZeD's memory on the small inputs (about 475 MB) is that of its Python process and is left out. RedZeD is faster through H_1 (dragon, fractal, the random metric) and on the small sphere, partly because its times exclude process start and reading the input. From degree 2 up on O(3), fractal and random16, Perseus is 12–100× faster than RedZeD and 44–260× faster than Ripser (more on random16 H≤7, which Perseus finishes in under 0.01 s). O(3) has two components at r = 1.4 (SO(3) and its reflection), which Perseus reduces in parallel and with less memory; through H_3 on 4,096 points that took 0.74–0.86 s in 6.0.
+O(3) has two components at r = 1.4 (SO(3) and its reflection), which Perseus reduces in parallel. `o3_4096` in H_3 is the one case here that was faster in 6.1 (0.35 s over Q against 0.43 s, run side by side): 6.1 always collapsed edges first, which pays on this input. `--collapse on` does so still (see `docs/TECHNIQUES.md` §4.4).
 
-For degree 2 and up, Perseus 6.1 first ran its own iterated edge collapse (Boissonnat–Pritam, in the shift-and-trim form of Glisse–Pritam; now only where a rule expects it to pay, see `docs/TECHNIQUES.md` §4.4), implemented with bitsets, and kept it only when it removed edges. Against GUDHI's edge collapse followed by Ripser on the collapsed graph, the strongest Rips pipeline we know of (same script and inputs, identical barcodes; the collapse pipeline's time includes building GUDHI's complex and writing the collapsed graph):
+**In process, one thread each** (`bench/rips_inprocess`), with the distance matrix in memory for every tool, so that nothing but the computation is timed. Best of up to five runs, 90 s at most. All F_2 barcodes agree.
 
-| case | edges before → after collapse | collapse + Ripser | Perseus 6.1, F_2 |
-|---|---|---|---|
-| o3_1024 H≤3 | 33,189 → 7,179 | 0.22 s | 0.06 s |
-| o3_4096 H≤3 | 234,145 → 29,724 | 1.48 s | 0.32 s |
-| random16 H≤7 | 942 → 331 | 0.03 s | < 0.01 s |
-| fractal H≤2 | 126,529 → 1,406 | 0.63 s | 0.03 s |
-| sphere H≤2 | 17,857 → 17,669 | 1.66 s | 0.47 s |
-| dragon H≤1 | 1,388,645 → 12,034 | 23.0 s | 0.60 s |
+| input | degrees | Perseus, Q certified | Perseus, F_2 | RedZeD 0.1.1 (F_2) | ripser.py 0.7.1 (F_2) |
+|---|---|---|---|---|---|
+| O(3), 4,096 points, r ≤ 1.4 | H≤1 | 0.23 s | 0.23 s | 0.36 s | 1.19 s |
+| 50 random points, R¹⁶ | H≤1 | 0.1 ms | 0.1 ms | 0.1 ms | 0.6 ms |
+| fractal, point distances | H≤1 | 6.2 ms | 6.0 ms | 11.8 ms | 81.0 ms |
+| dragon, 2,000 points | H≤1 | 0.10 s | 0.12 s | 0.15 s | 2.10 s |
+| random distances, 180 | H≤1 | 7.7 ms | 2.0 ms | 6.5 ms | 1.03 s |
+| random distances, 450 | H≤1 | 55.9 s | 51.1 ms | 0.41 s | > 90 s |
+| random distances, 1,000 | H≤1 | > 90 s | 5.55 s | 76.9 s | > 90 s |
+| 1,000 random points, R⁸ | H≤1 | 26.8 ms | 25.6 ms | 42.2 ms | 0.64 s |
+| fractal, edge weights | H≤1 | 7.4 ms | 7.3 ms | 14.5 ms | 0.17 s |
+| S², 1,000 points | H≤1 | 29.1 ms | 28.1 ms | 47.7 ms | 0.46 s |
+| S², 4,000 points | H≤1 | 0.87 s | 0.84 s | 1.06 s | 16.0 s |
+| noisy S², 1,500 points | H≤1 | 68.9 ms | 68.7 ms | 0.10 s | 1.26 s |
+| flat torus, 3,000 points | H≤1 | 14.1 s | 7.23 s | 13.9 s | out of memory |
+| delay embedding, 1,500 points | H≤1 | 54.4 ms | 50.4 ms | 76.1 ms | 0.88 s |
+| delay embedding, 4,000 points | H≤1 | 1.27 s | 1.23 s | 1.34 s | 27.4 s |
+| cube in R³, 3,000 points | H≤1 | 0.32 s | 0.35 s | 0.33 s | 6.11 s |
+| cube in R¹⁰, 1,000 points | H≤1 | 25.2 ms | 23.9 ms | 47.6 ms | 1.18 s |
+| 5 clusters, 1,500 points | H≤1 | 12.9 ms | 12.9 ms | 16.5 ms | 47.8 ms |
+| 400 correlated series | H≤1 | 23.9 ms | 7.7 ms | 17.0 ms | 5.76 s |
+| graph distances, 800 vertices | H≤1 | 44.0 ms | 20.0 ms | 48.2 ms | 8.45 s |
+| S², 8,000 points, r ≤ 0.5 | H≤1 | 0.77 s | 0.67 s | 0.89 s | 4.08 s |
+| sphere, 192 points | H≤2 | 12.6 ms | 8.7 ms | 0.18 s | 0.84 s |
+| fractal, point distances | H≤2 | 13.0 ms | 12.9 ms | 1.61 s | 5.90 s |
+| random distances, 100 | H≤2 | 54.7 ms | 23.2 ms | 27.7 ms | 1.75 s |
+| fractal, edge weights | H≤2 | 0.16 s | 0.12 s | 1.92 s | 6.44 s |
+| dragon, r ≤ 0.03 | H≤2 | 0.11 s | 78.2 ms | 1.84 s | 2.89 s |
+| S², 400 points | H≤2 | 0.14 s | 66.6 ms | 4.39 s | 18.6 s |
+| flat torus, 400 points | H≤2 | 0.14 s | 0.12 s | 0.92 s | 4.12 s |
+| delay embedding, 1,500 points | H≤2 | 1.10 s | 0.49 s | 66.1 s | > 90 s |
+| cube in R³, 500 points | H≤2 | 14.8 ms | 15.2 ms | 0.86 s | 3.26 s |
+| cube in R¹⁰, 150 points | H≤2 | 3.9 ms | 3.5 ms | 17.0 ms | 0.11 s |
+| 5 clusters, 1,500 points | H≤2 | 17.6 ms | 20.0 ms | 0.14 s | 0.32 s |
+| 120 correlated series | H≤2 | 21.6 ms | 22.7 ms | 28.1 ms | 0.33 s |
+| graph distances, 250 vertices | H≤2 | 70.6 ms | 64.8 ms | 0.37 s | 3.31 s |
+| O(3), 1,024 points, r ≤ 1.8 | H≤3 | 72.5 ms | 42.5 ms | 1.10 s | 1.93 s |
+| O(3), 4,096 points, r ≤ 1.4 | H≤3 | 0.81 s | 0.52 s | 32.3 s | 38.3 s |
+| S³, 120 points | H≤3 | 0.15 s | 0.15 s | 1.44 s | 2.81 s |
+| cube in R¹⁶, 40 points | H≤5 | 0.3 ms | 0.3 ms | 0.13 s | 0.35 s |
+| 50 random points, R¹⁶ | H≤7 | 1.7 ms | 1.5 ms | 6.61 s | 5.78 s |
 
-The fractal used here (512 points, random edge weights, from the PH roadmap) is not the one of the 6.0 tables, which no longer had a recorded source; the other inputs are the same.
+Over F_2 Perseus is faster than RedZeD on 38 of 39 inputs and 4% slower on one (3,000 points in a cube, H≤1). The Q column costs about the same except where there are many bad primes, each of which needs a run of its own: on random distances in H_1 the certificate is slow, and RedZeD over F_2 is far faster (see below).
 
 The GUDHI comparison below was measured on an earlier machine with the original 6.0 engines.
 
@@ -574,11 +607,11 @@ Against GUDHI on simplicial complexes (`bench/vs_gudhi.py`, F_2, identical inter
 
 On a 1000×1000 image in the legacy `cubtop` text format, Perseus 6 took 2.2 s over F_2 (2.8 s certified over Q) and 470 MB, against 21.9 s and 1.8 GB for Perseus 5, with identical intervals. That was measured with the classic engine, before the planar engine existed, and most of it is reading text. For the planar engine, see the 2D table above.
 
-Random metrics have many bad primes. For 450 uniformly random distances (H≤1):
+Random metrics have many bad primes. For 450 uniformly random distances (H≤1), on 2 cores:
 
-* the Q barcode takes 3.2 s;
-* the complete certificate covers 179 non-unit pivots and 225 candidate primes, of which 161 are bad, the largest ≈ 2.6·10¹³;
-* the certificate takes 288 s on 2 cores. Classification is embarrassingly parallel, so `--threads` makes it scale with the core count.
+* the barcode over F_2 takes 0.05 s, and the one over Q 6.5 s;
+* the complete certificate covers 150 non-unit pivots and 89 candidate primes, of which 75 are bad, the largest 770,227;
+* with it the run takes 27 s. Classification is embarrassingly parallel, so `--threads` makes it scale with the core count. `--no-classify` leaves it out, and `--coeff p` computes over one field.
 
 ### Against ripser.py (F_2, measured 26 Dec 2026, 2-core Xeon)
 
@@ -806,6 +839,7 @@ Two things differ from the old programs:
 * **F:** certificate regressions with exact expected answers in auto, fast and proved mode. These include inputs built so that a pivot vanishes or looks like a unit modulo fixed primes, a 98-bit bad prime, and products of large primes that are only classified as groups.
 * **Python:** `tests/test_python.py` runs every entry point of the module against the command line, in every certificate mode.
 * **G:** the implicit cubical engines against the explicit complex and against each other (1–4 dimensions, periodic axes, absent cells, zero-length bars, 4D white noise and quantised fields), and the sparse Rips route against the dense engine.
+* **H:** malformed numbers in every text format and option are refused, and well-formed variants are still read.
 * **Cubical engines:** `make test-cubical` (`tests/t_cubical_morse.cpp`) runs the discrete-gradient engine against the classic one on random grids with heavy ties, absent cells and nearly distinct values. It compares barcodes over F_2, F_3, F_5 and Q (int64 and multi-modular), with and without zero-length bars, and from every degree with clearing data. It also compares certificates in auto and fast mode. It checks the matching of random block patterns from the definition (acyclic, and as few critical cells as homology allows). It checks the Morse complex itself: every column is recomputed by recursion over gradient paths, along with the filtration order, δδ = 0, and the apparent pairs. The complex must be the same for one and for three threads, and the lock-free reduction must give the bars, clearing data and pivot values of the serial one over F_2, F_3, a 62-bit prime field and Q. It also covers degenerate shapes (axes of length 0, 1 and 2, very elongated grids, a single cube, grids entirely absent or constant) and the int64 guard: with the bound on path sums lowered, the engine must refuse, and the default must fall back to the classic engine.
 * **Chain complexes, simplicial sets, magnitude, Laurent:** `make test-chain`. `tests/t_chain.cpp`: Smith forms (with the bigint fallback), integral homology and images on RP^2 and two-stage filtrations, minimal spheres, torus, Klein bottle, RP^2 as simplicial sets, BZ/2, BZ/3, BS_3 (H_3 = Z/6), nerves with non-identity endomorphisms, suspensions, weighted poset nerves against order complexes, and on random complexes that the algebraic Morse reduction preserves barcodes over F_2, F_3, F_5 and Q, bad primes, integral homology and every image. `tests/t_magnitude.cpp`: the integral answer reduced by universal coefficients against field reductions of the unreduced complexes (trees, cycles, random graphs, directed and not), and the Z/2 of the Kaneta–Yoshinaga graph of RP^2. `tests/t_laurent.cpp`: Alexander polynomials of knots by Fox calculus, Z[t, t^-1]/(2, t + 1), the cylinder covering the torus, and on random complexes the Q(t) and F_p(t) barcodes against the rank function, the bad irreducibles against evaluation at t = t0 through the explicit engine, and the homology over Q[t, t^-1] and F_p[t, t^-1] against evaluation. `tests/t_howell.cpp`: the Howell sweeps against plain F_p reductions (pairs) and brute-force enumeration of spans modulo p^k (lengths), in one-word and BigInt arithmetic. `tests/t_smith.cpp`: dense Smith forms on A = U D V with random unimodular U, V (or signed permutations, which keep D sparse), so the answer is known by construction, in every shape and rank: small chains, Z/q ⊕ Z/q and Z/q_2 ⊕ Z/(q_1 q_2)^2 with q large, large smooth parts (up to 2^70 in one factor), s_1 = … = s_r, unimodular and zero matrices, diagonals not in chain form, companion blocks with determinants of hundreds of bits (one or several copies), and a prime of the rank profile that divides every minor. The Python suite checks torsion trajectories against a Smith form at every t on random chain complexes, and that sweeps and reruns classify alike.
 * **Finite groups:** `make test-pcgroup`. `tests/t_pcgroup.cpp`: closed forms (cyclic groups of composite order, elementary abelian groups and their rings, generalised quaternion groups to order 64, dihedral groups against Handel's formula, S_3), the Künneth formula on direct products (mixed primes and mixed relative orders), universal coefficients between the integral and the mod-p engines for every group and every prime dividing its order, H_n(G; Z) against HAP for 12 groups of orders 8–32 (A_4, S_4 and SL(2,3) among them), mod-2 and mod-3 rings (dimensions and generator degrees) against the Green–King database through degree 10 for SmallGroup(64, 138), (128, 1000), (27, 3) and (27, 4), the F_p splitting (its cycles and cocycles are dual bases) and agreement of the two product modes, and rejection of tables that are not groups and sequences that are not pcgs; and the Sylow route: H_n(G; Z) against HAP for A_5, PSL(2,7), A_6, A_7 and M_11, mod-p rings against the Green–King database and the literature (M_11 and M_12 mod 2, A_5 mod 2 and 5, PSL(2,7) mod 7), universal coefficients between its integral and mod-p results for every prime, agreement with the direct engine on S_4, GL(2,3) and (C4 × C4) : S3, and rejection of inconsistent inputs; and maps and persistence: Ellis–King's lower central persistence matrix of D_64, 18 series (quotient series L, L_p, D, Z and subgroup series of groups of orders 16 to 81) against HAP's persistence matrices in degrees 1 to 3 (and all 341 such series of the groups of orders 16, 27, 32 and 81 in a one-off sweep), functoriality, naturality of cup products under the induced maps, and rejection of maps that are not homomorphisms.

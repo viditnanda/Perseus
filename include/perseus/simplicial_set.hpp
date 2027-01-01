@@ -10,6 +10,7 @@
 // degenerate faces dropped; repeated faces add, so coefficients 0 and +-2 occur.
 #pragma once
 #include "complex.hpp"
+#include "parse_num.hpp"
 #include <vector>
 #include <string>
 #include <map>
@@ -268,16 +269,16 @@ inline SimplicialSet read_simplicial_set(std::istream& is) {
         std::istringstream ss(line); std::vector<std::string> t; std::string w; while (ss >> w) t.push_back(w);
         if (t.empty()) continue;
         if (t.size() < 2) throw std::runtime_error("sset: line " + std::to_string(ln) + ": expected dim birth faces...");
-        int d = std::stoi(t[0]); double b = std::stod(t[1]);
+        const std::string where = "sset: line " + std::to_string(ln); int d = to_int(t[0], where); double b = to_double(t[1], where);
         std::vector<SSimp> f;
         for (size_t i = 2; i < t.size(); ++i) {
             std::string tok = t[i]; std::vector<int> ks; size_t at = tok.find('@');
             if (at != std::string::npos) {
                 std::string ds = tok.substr(at + 1); tok = tok.substr(0, at);
                 for (char& ch : ds) if (ch == '.' || ch == ',') ch = ' ';
-                std::istringstream ks_s(ds); int k; while (ks_s >> k) ks.push_back(k);
+                std::istringstream ks_s(ds); std::string k; while (ks_s >> k) ks.push_back(to_int(k, where));
             }
-            long long y = std::stoll(tok);
+            long long y = to_int64(tok, where);
             if (y < 0 || y >= (long long)S.size()) throw std::runtime_error("sset: line " + std::to_string(ln) + ": a face must be an earlier simplex");
             f.push_back(make_degenerate((int32_t)y, ks));
         }

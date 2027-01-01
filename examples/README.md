@@ -1,6 +1,6 @@
 # Getting started with Perseus: examples
 
-Ten short examples, each in two forms: a shell script for the command-line program (`cli/`) and a Python
+Twelve short examples, each in two forms: a shell script for the command-line program (`cli/`) and a Python
 script for the `perseus` module (`python/`). They print what they compute and say what to look for. Every
 input they read is in `data/`, and each runs in a second or two.
 

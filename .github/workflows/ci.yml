@@ -25,14 +25,16 @@ jobs:
         run: make portable
       - name: Python dependencies
         run: python -m pip install numpy pybind11 setuptools
-      - name: Differential tests (sections B, E, F, G; A needs Ripser)
-        run: python tests/run_tests.py B E F G
+      - name: Differential tests (sections B, E, F, G, H; A needs Ripser)
+        run: python tests/run_tests.py B E F G H
       - name: Component arithmetic fallbacks and concurrent reruns
         run: make test-rips-components
       - name: Cubical engines against each other
         run: make test-cubical
       - name: Cech / alpha in R^3 against a brute-force Cech complex
         run: make test-cech
+      - name: Chain complexes, Smith forms, simplicial sets, finite groups
+        run: make test-chain test-pcgroup
       - name: Python module
         run: |
           python -m pip install --no-build-isolation ./python
@@ -59,7 +61,7 @@ jobs:
         run: g++ -std=c++17 -O3 -Wall -pthread -Iinclude src/perseus.cpp -o perseus.exe -static
       - name: Smoke test
         run: ./perseus.exe cells tests/fixtures/crt_alias_1.cells --print json | grep -q 294719631262177595678027596519
-  # the wheels a release would build, for the oldest and the newest Python; same settings as release.yml
+  # the wheels a release would build, for the oldest and the newest Pythons; same settings as release.yml
   wheels:
     strategy:
       fail-fast: false
@@ -70,6 +72,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pypa/cibuildwheel@v4.4.0
         with: { package-dir: python }
-        env: { CIBW_BUILD: "cp310-* cp314-*" }
+        env: { CIBW_BUILD: "cp39-* cp310-* cp314-* cp315-*" }
       - uses: actions/upload-artifact@v4
         with: { name: "wheels-${{ matrix.os }}", path: wheelhouse/*.whl }

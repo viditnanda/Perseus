@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If Perseus helps your research, please cite the software as below."
 title: "Perseus: the Persistent Homology software"
-version: 6.1.0
-date-released: 2026-11-25
+version: 6.2.0
+date-released: 2027-01-01
 doi: 10.5281/zenodo.24305982
 license: MIT
 authors:
