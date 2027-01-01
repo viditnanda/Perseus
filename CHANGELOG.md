@@ -96,6 +96,8 @@
 * The Delaunay and explicit engines decide most predicates with a Cholesky solve and an error bound, in double or double-double.
 * `--engine` is now honoured for points in R³ on the command line, as it was in Python.
 * The edge engine runs on all cores (`--threads`, `threads=`): distances, critical edges and the planning of the sweep.
+* Its exact distances are summed eight coordinates at a time: 2,000 points in R¹⁰⁰ take a third less time than before this change,
+  and 40% less in a portable build such as the wheels. Same output, bit for bit.
 * Benchmarks against Veločech: `bench/cech_rd/vs_velocech.py`.
 
 ### Python wheels for Windows, Python 3.14 and Linux on ARM (new)
