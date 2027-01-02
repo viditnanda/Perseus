@@ -810,6 +810,33 @@ private:
         return found ? 1 : 0;
     }
 
+    // Labels of k-cells by colex index, 0 where nothing was stored.
+    struct AllLabels {                                                 // an array over every possible cell
+        int32_t* p; explicit AllLabels(long double n) : p((int32_t*)std::calloc((size_t)n, sizeof(int32_t))) { if (!p) throw std::bad_alloc(); }
+        AllLabels(const AllLabels&) = delete; AllLabels& operator=(const AllLabels&) = delete; ~AllLabels() { std::free(p); }
+        int32_t get(idx_t c) const { return p[c]; }
+        int32_t& at(idx_t c) { return p[c]; }
+        size_t bytes() const { return 0; }                             // the caller has made sure that it fits
+    };
+    struct PagedLabels {                                               // pages of 32 labels, found through a hash table (linear probing)
+        std::vector<int32_t> data; std::vector<uint64_t> key; std::vector<uint32_t> page; size_t used = 0; int shift;
+        explicit PagedLabels(long double) : data(32, 0), key((size_t)1 << 6, 0), page((size_t)1 << 6, 0), shift(64 - 6) {}      // page 0 stays empty
+        size_t slot(uint64_t h) const { size_t i = (h * 0x9E3779B97F4A7C15ull) >> shift; while (key[i] && key[i] != h) i = (i + 1) & (key.size() - 1); return i; }
+        int32_t get(idx_t c) const { return data[(size_t)page[slot(((uint64_t)c >> 5) + 1)] * 32 + (c & 31)]; }
+        int32_t& at(idx_t c) {                                         // the reference holds until the next call
+            size_t i = slot(((uint64_t)c >> 5) + 1);
+            if (!key[i]) {
+                if (2 * ++used > key.size()) { grow(); i = slot(((uint64_t)c >> 5) + 1); }
+                key[i] = ((uint64_t)c >> 5) + 1; page[i] = (uint32_t)used; data.resize(data.size() + 32, 0);
+            }
+            return data[(size_t)page[i] * 32 + (c & 31)];
+        }
+        void grow() {
+            std::vector<uint64_t> k0(2 * key.size(), 0); std::vector<uint32_t> p0(2 * page.size(), 0); k0.swap(key); p0.swap(page); --shift;
+            for (size_t j = 0; j < k0.size(); ++j) if (k0[j]) { const size_t i = slot(k0[j]); key[i] = k0[j]; page[i] = p0[j]; }
+        }
+        size_t bytes() const { return data.capacity() * 4 + key.size() * 12; }
+    };
     // ---- degree k >= 2 in one pass over the levels, following all live classes at once (live_labels.hpp) ---------------------
     // F(s), for a k-cell s, is its label. A cycle has the class sum F, so the boundary of every (k+1)-cell must have the sum 0.
     // At the level of ab, with link L, the new k-cells are ab + s, s a clique of k - 1 vertices of L, in colex order:
@@ -820,12 +847,12 @@ private:
     // follows from smaller ones in the level, by the boundary of the (k+2)-cell with w. A relation that is not 0 kills its youngest class.
     // At a cone level with apex z only F(ab + s) = +-F(az + s) -+ F(bz + s) is left. These are the pairs of cone_degree, and the same
     // pivots up to sign. births: its columns, by level and index.
-    template <class R>
-    void live_degree(const R& ring, int k, const std::vector<std::pair<uint32_t, idx_t>>& births, BRun<Clear>& out) const {
+    // Store: an array over all possible k-cells, or pages for those that occur. Returns false if the labels outgrow pass_limit.
+    template <class Store, class R>
+    bool live_degree(const R& ring, int k, const std::vector<std::pair<uint32_t, idx_t>>& births, BRun<Clear>& out) const {
         typedef typename R::T T; const int m = k + 2;                  // the vertices of a (k+1)-cell
-        size_t total = 1; for (int j = 0; j < k + 1; ++j) total = total * (N - j) / (j + 1);
-        int32_t* const F = (int32_t*)std::calloc(total, sizeof(int32_t)); if (!F) throw std::bad_alloc();
-        struct Free { int32_t* p; ~Free() { std::free(p); } } guard{F};
+        long double total = 1; for (int j = 0; j < k + 1; ++j) total = total * (N - j) / (j + 1);
+        Store F(total);
         LiveLabels<R> labels(ring); std::vector<size_t> born; size_t next = 0; Clear deaths;
         // Bitsets that say where a label may be nonzero. TRI[xy]: the vertices of cells containing xy; ACT[x]: the same for x. They are
         // supersets, renewed now and then. ON[x] and ON0: the same for the cells of the present level, without a and b.
@@ -833,7 +860,7 @@ private:
         struct Depth { W *full, *cand, *ta, *tb, *one; }; std::vector<W> room((size_t)(k + 1) * 5 * WORDS, 0); std::vector<Depth> D;
         for (int d = 0; d <= k; ++d) { W* p = &room[(size_t)d * 5 * WORDS]; D.push_back({p, p + WORDS, p + 2 * WORDS, p + 3 * WORDS, p + 4 * WORDS}); }
         int32_t t[34]; std::pair<int32_t, bool> face[34]; int32_t x[34], due[34]; int a = 0, b = 0, t0 = 0, t1 = 0; uint32_t r = 0; bool birth = false;
-        std::vector<idx_t> fresh, stored; double work = 0, renewed = 0; size_t kills = 0;
+        std::vector<idx_t> fresh, stored; double work = 0, renewed = 0; size_t kills = 0, sweep_at = pass_limit / 64;
         auto lowest = [&](const W* f, const W* g) { for (int i = t0; i < t1; ++i) if (const W q = f[i] & g[i]) return i * 64 + __builtin_ctzll(q); return -1; };
         auto bit = [](const W* f, int v) { return (f[v >> 6] >> (v & 63) & 1) != 0; };
         auto put = [](W* f, int v) { f[v >> 6] |= W(1) << (v & 63); };
@@ -849,13 +876,13 @@ private:
             for (int v : {w, a, b}) { int i = q++; while (i > 0 && t[i - 1] > v) { t[i] = t[i - 1]; --i; } t[i] = v; }
             idx_t head = 0, tail = 0; for (int i = 1; i < m; ++i) tail += binc(t[i], i);
             int pos = 0; work += 25;
-            for (int i = 0; i < m; ++i) { face[i] = {F[head + tail], (i & 1) != 0}; if (t[i] == w) pos = i; head += binc(t[i], i + 1); if (i + 1 < m) tail -= binc(t[i + 1], i + 1); }
+            for (int i = 0; i < m; ++i) { face[i] = {F.get(head + tail), (i & 1) != 0}; if (t[i] == w) pos = i; head += binc(t[i], i + 1); if (i + 1 < m) tail -= binc(t[i + 1], i + 1); }
             return pos;
         };
         auto set = [&](int n, int32_t label) {                         // F(ab + x[0..n)) = label
             int q = 0; for (int i = n; i-- > 0;) t[q++] = x[i];
             for (int v : {a, b}) { int i = q++; while (i > 0 && t[i - 1] > v) { t[i] = t[i - 1]; --i; } t[i] = v; }
-            const idx_t c = comb(t, k + 1); F[c] = label; fresh.push_back(c);
+            const idx_t c = comb(t, k + 1); F.at(c) = label; fresh.push_back(c);
             for (int i = 0; i < n; ++i) { put(ON0.data(), x[i]); for (int j = 0; j < n; ++j) if (j != i) put(&ON[(size_t)x[i] * WORDS], x[j]); }
         };
         auto mark = [&](idx_t c) {                                     // F(c) != 0 is known to the later levels
@@ -924,6 +951,11 @@ private:
             }
         };
         for (r = 0; r < NE; ++r) {
+            if (labels.bytes() > sweep_at) {                           // labels that no cell has any more
+                labels.start(); for (idx_t c : stored) { int32_t& l = F.at(c); if ((l = labels.now(l))) labels.keep(l); }
+                labels.finish(); sweep_at = std::max(sweep_at, 2 * labels.bytes());
+            }
+            if (F.bytes() + labels.bytes() > pass_limit) return false;
             a = std::min(EA[r], EB[r]); b = std::max(EA[r], EB[r]); const W* Ga = &G[(size_t)a * WORDS]; const W* Gb = &G[(size_t)b * WORDS]; const W* Aa = &ACT[(size_t)a * WORDS]; const W* Ab = &ACT[(size_t)b * WORDS];
             const Depth& d = D[0]; for (int i = 0; i < WORDS; ++i) d.full[i] = Ga[i] & Gb[i];
             t0 = 0; t1 = WORDS; while (t1 > 0 && !d.full[t1 - 1]) --t1;
@@ -940,18 +972,18 @@ private:
             G[(size_t)a * WORDS + (b >> 6)] |= W(1) << (b & 63); G[(size_t)b * WORDS + (a >> 6)] |= W(1) << (a & 63);
             for (idx_t c : fresh) {
                 decode(c, k + 1, t); for (int i = 0; i <= k; ++i) for (int j = 0; j < WORDS; ++j) ON[(size_t)t[i] * WORDS + j] = 0;
-                if ((F[c] = labels.find(F[c]))) { stored.push_back(c); mark(c); }
+                int32_t& l = F.at(c); if ((l = labels.now(l))) { stored.push_back(c); mark(c); }
             }
             if (!fresh.empty()) { fresh.clear(); std::fill(ON0.begin(), ON0.end(), 0); }
             if (kills > 8 && work - renewed > 200.0 * (double)stored.size() + 5.0 * (double)TRI.size()) {
                 std::fill(ACT.begin(), ACT.end(), 0); std::fill(TRI.begin(), TRI.end(), 0); size_t o = 0;
-                for (idx_t c : stored) if ((F[c] = labels.find(F[c]))) { stored[o++] = c; mark(c); }
+                for (idx_t c : stored) { int32_t& l = F.at(c); if ((l = labels.now(l))) { stored[o++] = c; mark(c); } }
                 stored.resize(o); renewed = work; kills = 0;
             }
         }
         const double INF = std::numeric_limits<double>::infinity();
         labels.each_alive([&](int32_t g) { const auto& c = births[born[(size_t)g]]; out.bars[k].push_back({EDIAM[c.first], INF}); if (pairs) pairs->essential[k].push_back(c.second); });
-        std::sort(out.bars[k].begin(), out.bars[k].end()); std::sort(deaths.begin(), deaths.end()); out.clear_out[k] = std::move(deaths);
+        std::sort(out.bars[k].begin(), out.bars[k].end()); std::sort(deaths.begin(), deaths.end()); out.clear_out[k] = std::move(deaths); return true;
     }
 
     template <class R, class Sink>
@@ -982,20 +1014,27 @@ private:
         const double INF = std::numeric_limits<double>::infinity();
         constexpr bool NOSINK = std::is_same<typename std::decay<Sink>::type, NoSink>::value;
         double all = 0; bool may_pass = NOSINK && k >= 2 && !SP; double pass = streamed * (20 + 6 * WORDS) + (double)NE * (60 + 40 * WORDS);
-        if (may_pass) { long double c = 4; for (int i = 0; i <= k; ++i) c = c * (N - i) / (i + 1); may_pass = c + 8.0L * (NE + 2 * N) * WORDS <= (long double)pass_limit;
+        bool all_labels = true;                                        // room for a label of every possible cell; otherwise pages for those met
+        if (may_pass) { long double c = 4; for (int i = 0; i <= k; ++i) c = c * (N - i) / (i + 1); const long double sets = 8.0L * (NE + 2 * N) * WORDS;
+            all_labels = c + sets <= (long double)pass_limit; may_pass = sets <= (long double)pass_limit;
             // the labels lie scattered over c bytes of fresh memory: a page fault for each page met, about min(pages, cells) of them
             const double pages = (double)c / 4096; pass += 400 * pages * -std::expm1(-streamed / std::max(1.0, pages)); }
         pass *= pass_after;
+        const size_t h_max = pass_limit / (8 * sizeof(E));             // entries of one working column; beyond, the pass is the better choice whatever it costs
         const size_t units_before = out.nonunit.size(); const bool unlucky_before = out.unlucky; const long long additions_before = out.additions;
-        auto change = [&]() {                                          // give up the columns: one pass from the start
-            std::vector<std::pair<uint32_t, idx_t>> births(cols.size()); for (size_t i = 0; i < cols.size(); ++i) births[cols.size() - 1 - i] = {cols[i].lvl, cols[i].idx};
-            { std::vector<Col> c; c.swap(cols); decltype(pivot_of) p; p.swap(pivot_of); decltype(V) v; v.swap(V); Tables<R> t; std::swap(t, tables); }
+        auto reset = [&]() {
+            { decltype(pivot_of) p; p.swap(pivot_of); decltype(V) v; v.swap(V); Tables<R> t; std::swap(t, tables); } next_cleared.clear();
             out.bars[k].clear(); out.nonunit.erase(out.nonunit.begin() + (std::ptrdiff_t)units_before, out.nonunit.end()); out.unlucky = unlucky_before; out.additions = additions_before;
             if (pairs) { pairs->finite[k].clear(); pairs->essential[k].clear(); }
-            live_degree(ring, k, births, out);
+        };
+        auto change = [&]() {                                          // give up the columns: one pass from the start
+            std::vector<std::pair<uint32_t, idx_t>> births(cols.size()); for (size_t i = 0; i < cols.size(); ++i) births[cols.size() - 1 - i] = {cols[i].lvl, cols[i].idx};
+            reset();
+            if (all_labels ? live_degree<AllLabels>(ring, k, births, out) : live_degree<PagedLabels>(ring, k, births, out)) return true;
+            reset(); may_pass = false; return false;                   // too much memory: columns after all
         };
         for (size_t j = 0; j < cols.size(); ++j) {
-            if (may_pass && all > pass) { change(); return; }
+            if (may_pass && all > pass) { if (change()) return; j = 0; }
             double bd = EDIAM[cols[j].lvl];
             int32_t cv[32]; decode(cols[j].idx, mk, cv);
             {   // emergent pair: the first same-level cofacet is not yet a pivot and not apparent
@@ -1020,9 +1059,9 @@ private:
                 const size_t before = h.size(); push_cobd(ring, v, mk, L, fac, lo, hi, h); ++scans; hits += h.size() - before;
             };
             add_cell(cv, cols[j].idx, ONE);
-            E piv; bool found = false, swept = false, may_sweep = HasTable<R>::value && k == 2 && !SP && NE * row_bytes<R>() <= table_limit; double cost = 0;
+            E piv; bool found = false, again = false, swept = false, may_sweep = HasTable<R>::value && k == 2 && !SP && NE * row_bytes<R>() <= table_limit; double cost = 0;
             while (true) {
-                if (may_pass && all > pass) { change(); return; }
+                if (may_pass && (all > pass || h.size() > h_max)) { if (change()) return; again = true; break; }
                 found = false; const double ops = 60 + SCAN * scans + HIT * hits; cost += ops; all += ops; scans = hits = 0;
                 while (!h.empty()) {
                     E t = h.top(); h.pop();
@@ -1034,7 +1073,7 @@ private:
                     if (hi >= (int32_t)NE) break;
                     merge_chain(ring, mk, wv, wverts, order);
                     lo = hi; hi = (int32_t)std::min<int64_t>((int64_t)NE, (int64_t)hi + width); width *= 2; scans += wv.size(); hits += wv.size();
-                    for (size_t i = 0; i < wv.size(); ++i) { const int32_t* v = &wverts[i * mk]; push_cobd(ring, v, mk, level_of(v, mk), wv[i].second, lo, hi, h); }
+                    for (size_t i = 0; i < wv.size() && !(may_pass && h.size() > h_max); ++i) { const int32_t* v = &wverts[i * mk]; push_cobd(ring, v, mk, level_of(v, mk), wv[i].second, lo, hi, h); }
                     continue;
                 }
                 if constexpr (HasTable<R>::value) if (may_sweep && (uint32_t)(piv.lk >> 1) > cols[j].lvl && cost > table_after * sweep_cost<R>((size_t)(piv.lk >> 1)) + 2.0 * (double)NE + (tables.G.empty() ? 2.0 * N * row_bytes<R>() : 0)) {
@@ -1069,6 +1108,7 @@ private:
                 }
                 break;
             }
+            if (again) { j = (size_t)-1; continue; }                       // from the first column
             if (found) {
                 double dd = EDIAM[piv.lk >> 1];
                 if (ring.partly_zero(piv.c)) out.unlucky = true;
