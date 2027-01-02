@@ -68,6 +68,25 @@ int main(int argc, char** argv) {
         X.clear(); { std::vector<double> c; for (int i = 0; i < 4 * d; ++i) c.push_back(u(g)); for (int i = 0; i < n; ++i) { int k = I(0, 3); for (int j = 0; j < d; ++j) X.push_back(c[(size_t)k * d + j] + 1e-6 * u(g)); } } compare("tight clusters R^" + std::to_string(d) + s, X, d);
         X.clear(); for (int i = 0; i < n; ++i) { double a = 2 * M_PI * u(g), b = 2 * M_PI * u(g); X.insert(X.end(), {std::cos(a), std::sin(a), 0.5 * std::cos(b), 0.5 * std::sin(b), 0, 0, 0}); } compare("flat torus R^7" + s, X, 7);
     }
+    // the distances behind every value: exact2 against expansions, to 2^-82 relative, at every vector width and up to R^130; and the
+    // value of a triangle from them against the same from the scalar code
+    {
+        namespace X3 = cech3::detail; X3::Arena A, *saved = X3::arena(); X3::arena() = &A;
+        for (int t = 0; t < 60 * T; ++t) {
+            const int d = t % 3 ? I(1, 130) : I(1, 9), dp = (d + 7) / 8 * 8, kind = I(0, 4); std::vector<double> p[3];
+            for (auto& q : p) { q.assign(dp, 0.0); for (int c = 0; c < d; ++c) q[c] = kind == 0 ? u(g) : kind == 1 ? 1 + 1e-9 * u(g) : kind == 2 ? std::ldexp(u(g) - 0.5, I(-40, 40)) : kind == 3 ? 0.1 * I(0, 3) : 1e6 + nd(g); }
+            for (int w : {1, 3, 4}) {
+                const auto K = cech_h1::detail::Kernels::get(w); double o[4]; K.exact2(p[0].data(), p[1].data(), p[2].data(), dp, o);
+                for (int k = 0; k < 2; ++k) {
+                    X3::Scope sc; const X3::EX e = cech_h1::detail::sqdist_ex(p[k].data(), p[2].data(), d) - X3::EX{X3::const_exp(o[2 * k])} - X3::EX{X3::const_exp(o[2 * k + 1])}, tol{X3::const_exp(o[2 * k] * 0x1p-82)};
+                    check(o[2 * k] + o[2 * k + 1] == o[2 * k] && X3::sgn_n(e - tol) <= 0 && X3::sgn_n(e + tol) >= 0, "exact2, width " + std::to_string(w) + " R^" + std::to_string(d) + " kind " + std::to_string(kind));
+                }
+                double ab[4]; K.exact2(p[0].data(), p[0].data(), p[1].data(), dp, ab); const cech_h1::detail::DD v[3] = {{ab[0], ab[1]}, {o[2], o[3]}, {o[0], o[1]}};
+                if (ab[0] > 0 && o[0] > 0 && o[2] > 0) check(cech_h1::detail::rounded_triangle(p[0].data(), p[1].data(), p[2].data(), d, v) == cech_h1::detail::rounded_triangle(p[0].data(), p[1].data(), p[2].data(), d), "triangle from exact2");
+            }
+        }
+        X3::arena() = saved;
+    }
     // RP^2 in R^6 by the Veronese map: 2 is a bad prime
     for (int t = 0; t < std::max(2, T / 5); ++t) {
         Cloud X; for (int i = 0; i < 70; ++i) { double x = nd(g), y = nd(g), z = nd(g), r = std::sqrt(x * x + y * y + z * z); x /= r; y /= r; z /= r; const double w = std::sqrt(2.0); X.insert(X.end(), {x * x, y * y, z * z, w * x * y, w * y * z, w * x * z}); }

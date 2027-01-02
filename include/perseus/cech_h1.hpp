@@ -128,9 +128,10 @@ inline double rounded_edge(const double* a, const double* b, int d) {
     }
     return r;
 }
-inline double rounded_triangle(const double* a, const double* b, const double* c, int d) {
+// v: |ab|^2, |bc|^2, |ac|^2 in double-double
+inline double rounded_triangle(const double* a, const double* b, const double* c, int d, const DD v[3]) {
     typedef X3::EX EX;
-    const double* U[4] = {a, b, a, a}; const double* V[4] = {b, c, c, c}; DD v[4]; sqdist4(U, V, d, v);
+    const double* U[3] = {a, b, a}; const double* V[3] = {b, c, c};
     int o[3] = {0, 1, 2};
     std::sort(o, o + 3, [&](int i, int j) { return v[i].h != v[j].h ? v[i].h < v[j].h : v[i].l < v[j].l; });
     const DD x = v[o[0]], y = v[o[1]], z = v[o[2]];
@@ -145,13 +146,17 @@ inline double rounded_triangle(const double* a, const double* b, const double* c
     return r;
 }
 
+inline double rounded_triangle(const double* a, const double* b, const double* c, int d) {
+    const double* U[4] = {a, b, a, a}; const double* V[4] = {b, c, c, c}; DD v[4]; sqdist4(U, V, d, v); return rounded_triangle(a, b, c, d, v);
+}
+
 // ---------------------------------------------------------------- vector kernels
 // Written once with compiler vector extensions, for a vector of VB bytes; instantiated for AVX-512, AVX2 and the
 // baseline, and chosen at run time (Kernels::get), so that a portable build is as fast as a native one.
 constexpr int W = 64;                                           // block size: rows are padded, and scanned, by blocks of W floats
 constexpr float TERR = 3e-7f;                                   // relative error of (p - q) + r for distances p, q, r, by the largest
 constexpr float EPS = 4e-6f;                                    // margin of single-precision tests
-template <int VB> struct Vec { typedef float F __attribute__((vector_size(VB))); typedef int32_t I __attribute__((vector_size(VB))); typedef int64_t L __attribute__((vector_size(VB))); };
+template <int VB> struct Vec { typedef float F __attribute__((vector_size(VB))); typedef int32_t I __attribute__((vector_size(VB))); typedef int64_t L __attribute__((vector_size(VB))); typedef double D __attribute__((vector_size(VB))); };
 #define PV_INLINE __attribute__((always_inline)) inline
 #define PV_TYPES typedef typename Vec<VB>::F VF; typedef typename Vec<VB>::I VI; constexpr int V = VB / 4
 #define PV_LOAD(T, v, p) T v; __builtin_memcpy(&v, (p), VB)
@@ -163,6 +168,29 @@ template <int VB> PV_INLINE bool pv_any(const typename Vec<VB>::I& m) { int64_t 
 template <int VB> PV_INLINE void k_sqdist(const double* A, const double* Bt, int d, int cnt, double* out) {
     for (int j = 0; j < cnt; ++j) out[j] = 0;
     for (int c = 0; c < d; ++c) { const double a = A[c]; const double* B = Bt + (size_t)c * cnt; for (int j = 0; j < cnt; ++j) { double z = a - B[j]; out[j] += z * z; } }
+}
+// |ac|^2 and |bc|^2 in double-double, as sqdist4 does it but over the coordinates: eight at a time, each lane with its own compensated
+// sum, and the lanes added without loss at the end. Points are padded with zeros to a multiple of eight coordinates.
+constexpr int CW = 8;
+template <int VB> PV_INLINE void k_exact2(const double* a, const double* b, const double* c, int dp, double* out) {
+    constexpr int V = VB / 8, R = CW / V; typedef typename Vec<VB>::D VD; const double* from[2] = {a, b};
+    VD s[2][R] = {}, r[2][R] = {};
+    for (int q = 0; q < dp; q += CW) for (int j = 0; j < R; ++j) {
+        PV_LOAD(VD, y, c + q + j * V);
+        for (int k = 0; k < 2; ++k) {
+            PV_LOAD(VD, x, from[k] + q + j * V);
+            const VD h = x - y, bv = x - h, l = (x - (h + bv)) + (bv - y), p = h * h; VD e;
+            if constexpr (VB > 16) for (int i = 0; i < V; ++i) e[i] = __builtin_fma(h[i], h[i], -p[i]);
+            else for (int i = 0; i < V; ++i) { double u, v; X3::two_prod(h[i], h[i], u, v); e[i] = v; }
+            const VD t = s[k][j] + p, w = t - s[k][j];
+            r[k][j] += ((s[k][j] - (t - w)) + (p - w)) + (e + 2 * h * l + l * l); s[k][j] = t;
+        }
+    }
+    for (int k = 0; k < 2; ++k) {
+        double S[CW], T[CW]; __builtin_memcpy(S, s[k], sizeof S); __builtin_memcpy(T, r[k], sizeof T);
+        for (int m = CW / 2; m; m /= 2) for (int i = 0; i < m; ++i) { double x, e; X3::two_sum(S[i], S[i + m], x, e); S[i] = x; T[i] += T[i + m] + e; }
+        const DD v = qts(S[0], T[0]); out[2 * k] = v.h; out[2 * k + 1] = v.l;
+    }
 }
 // For one a, a point m (dam = |am|^2) and a block of W points b: raise L[b] to a lower bound for the squared
 // diameter of the circle through a, b, m and set M[b] = m, wherever m is clearly inside the ball of ab.
@@ -213,7 +241,7 @@ template <int VB> PV_INLINE int k_select(const float* g, float lo, float hi, con
     for (int i = 0; i < nb; ++i) {
         const int c = blocks[i] * W; VI any = {};
         for (int q = c; q < c + W; q += V) { PV_LOAD(VF, x, g + q); any |= (x >= lo) & (x < hi); }
-        if (pv_any<VB>(any)) for (int q = c; q < c + W; ++q) if (g[q] >= lo && g[q] < hi) out[k++] = q;
+        if (pv_any<VB>(any)) for (int q = c; q < c + W; ++q) { out[k] = q; k += (g[q] >= lo) & (g[q] < hi); }   // out has room for every point, and one is never taken
     }
     return k;
 }
@@ -238,6 +266,7 @@ template <int VB> PV_INLINE void k_link(const float* y, const float* z, const fl
 
 struct Kernels {
     void (*sqdist)(const double*, const double*, int, int, double*);
+    void (*exact2)(const double*, const double*, const double*, int, double*);
     void (*raise)(const float*, const float*, float, int, float*, int32_t*);
     int (*inside)(const float*, const float*, float);
     float (*scan)(const float*, const float*, float, const int32_t*, int, float*, float, float*);
@@ -247,13 +276,14 @@ struct Kernels {
 #define PV_KERNELS(NAME, VB, ATTR) \
     struct NAME { \
         ATTR static void sqdist(const double* a, const double* b, int d, int c, double* o) { k_sqdist<VB>(a, b, d, c, o); } \
+        ATTR static void exact2(const double* a, const double* b, const double* c, int d, double* o) { k_exact2<VB>(a, b, c, d, o); } \
         ATTR static void raise(const float* a, const float* m, float x, int i, float* L, int32_t* M) { k_raise<VB>(a, m, x, i, L, M); } \
         ATTR static int inside(const float* a, const float* b, float l) { return k_inside<VB>(a, b, l); } \
         ATTR static float scan(const float* a, const float* b, float x, const int32_t* bl, int nb, float* g, float s, float* l) { return k_scan<VB>(a, b, x, bl, nb, g, s, l); } \
         ATTR static int select(const float* g, float lo, float hi, const int32_t* bl, int nb, int32_t* o) { return k_select<VB>(g, lo, hi, bl, nb, o); } \
         ATTR static int blocks(const float* a, const float* b, float u, int nb, int32_t* o) { return k_blocks<VB>(a, b, u, nb, o); } \
         ATTR static void link(const float* y, const float* z, const float* g, const float* w, float yr, float zr, float gr, int k, int32_t* al) { k_link<VB>(y, z, g, w, yr, zr, gr, k, al); } \
-        static Kernels table() { return {sqdist, raise, inside, scan, select, blocks, link}; } \
+        static Kernels table() { return {sqdist, exact2, raise, inside, scan, select, blocks, link}; } \
     };
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
 #define PV_V4 __attribute__((target("avx512f,avx512bw,avx512dq,avx512vl,avx2,fma")))
@@ -340,7 +370,8 @@ private:
     struct UseArena { cech3::detail::Arena* saved; explicit UseArena(Scratch& s) : saved(cech3::detail::arena()) { cech3::detail::arena() = &s.arena; } ~UseArena() { cech3::detail::arena() = saved; } };
     int n = 0, d = 0, stride = 0; double unit = 1;              // values are multiplied by 'unit' (a power of two)
     detail::Kernels K; mutable Crew crew; std::vector<Scratch> S; int nblk = 0; std::vector<float> near; std::vector<int32_t> nn; int NK = 0;
-    std::vector<double> X; std::vector<float> D;                // D: n rows, padded to whole vectors with +inf
+    std::vector<double> X, XP; int dp = 0;                      // the points; the same padded with zeros to dp coordinates
+    std::vector<float> D;                // D: n rows, padded to whole vectors with +inf
     // pair (a < b): >= 0 its record; ZERO: normal form 0; <= -2: crowded, -2 - m the point m inside, not resolved yet
     std::vector<int32_t> info; static constexpr int32_t ZERO = -1;
     struct Crit { double f; int32_t a, b; };
@@ -394,6 +425,7 @@ private:
         double ext = 0; for (int c = 0; c < d; ++c) { double lo = INF, hi = -INF; for (int i = 0; i < n; ++i) { lo = std::min(lo, P(i)[c]); hi = std::max(hi, P(i)[c]); } ext = std::max(ext, hi - lo); }
         int e; std::frexp(ext, &e); if (e > 400 || e < -400) throw Unsupported("cech h1: extreme coordinates");
         unit = std::ldexp(1.0, -2 * e);
+        dp = (d + detail::CW - 1) / detail::CW * detail::CW; XP.assign((size_t)n * dp, 0); for (int i = 0; i < n; ++i) std::copy(P(i), P(i) + d, &XP[(size_t)i * dp]);
         D.assign((size_t)n * stride, INFINITY);
         const int BL = 256; std::vector<double> least1(crew.size(), INF);
         crew.each((size_t)(n + BL - 1) / BL, 1, [&](size_t bi, int th) {
@@ -417,7 +449,11 @@ private:
 
     double dist(int a, int b) const { double s = 0; const double* A = P(a); const double* B = P(b); for (int c = 0; c < d; ++c) { double z = A[c] - B[c]; s += z * z; } return s; }
     double value_edge(int a, int b) const { return detail::rounded_edge(P(a), P(b), d) * unit; }
-    double value_triangle(int a, int b, int c) const { return detail::rounded_triangle(P(a), P(b), P(c), d) * unit; }
+    const double* PP(int i) const { return XP.data() + (size_t)i * dp; }
+    double value_triangle(int a, int b, int c, const detail::DD& ab) const {
+        double o[4]; K.exact2(PP(a), PP(b), PP(c), dp, o); const detail::DD v[3] = {ab, {o[2], o[3]}, {o[0], o[1]}};
+        return detail::rounded_triangle(P(a), P(b), P(c), d, v) * unit;
+    }
 
     // ---------------------------------------------------------------- crowded edges, spanning tree, generators
     std::vector<float> low;                                     // per pair: no critical triangle on it below this value
@@ -652,7 +688,16 @@ private:
         // rows hold +inf at a and b themselves, which the scan sees as clearly obtuse
         if (p.lb > top || least > top) return;
         auto by_value = [G](int32_t u, int32_t v) { return G[u] < G[v] || (G[u] == G[v] && u < v); };
-        auto offer = [&](int c) { if (seen(a, c, G[c]) || seen(b, c, G[c])) { s.st.seen_skips++; return; } p.cand.push_back({c, G[c], value_triangle(a, b, c)}); };
+        // values of the candidates taken, all at once: what they need from memory is asked for ahead
+        auto offer = [&](const int32_t* c, int k) {
+            if (!k) return;
+            double o[4]; K.exact2(PP(a), PP(a), PP(b), dp, o); const detail::DD ab{o[0], o[1]};
+            if (k > 1) for (int i = 0; i < k; ++i) { __builtin_prefetch(&info[pairIdx(a, c[i])]); __builtin_prefetch(&info[pairIdx(b, c[i])]); }
+            for (int i = 0; i < k; ++i) {
+                if (seen(a, c[i], G[c[i]]) || seen(b, c[i], G[c[i]])) { s.st.seen_skips++; continue; }
+                p.cand.push_back({c[i], G[c[i]], value_triangle(a, b, c[i], ab)});
+            }
+        };
         float lo = first ? std::max((float)R.lim, p.lb) * (1 - 4 * detail::EPS) : p.hi;
         if (first) {
             s.ntreated = 0;
@@ -660,7 +705,7 @@ private:
                 const float hi = least * (1 + 4 * detail::EPS);
                 const int k = K.select(G, least, hi, s.blocks.data(), nb, s.sel.data()); s.st.candidates += k;
                 if (k > 1) std::sort(s.sel.begin(), s.sel.begin() + k, by_value);
-                for (int i = 0; i < k; ++i) { offer(s.sel[i]); if (s.ntreated < 8) s.treated[s.ntreated++] = s.sel[i]; }
+                offer(s.sel.data(), k); for (int i = 0; i < k && s.ntreated < 8; ++i) s.treated[s.ntreated++] = s.sel[i];
                 lo = hi;
                 // certain to end it when ab is the longest side: leave the rest until it is needed
                 const int c = s.sel[0]; if (A[c] < x && B[c] < x) { p.hi = hi; return; }
@@ -671,17 +716,22 @@ private:
         // increasing value; a point r taken removes every candidate c with abc the largest face of abcr
         std::sort(s.sel.begin(), s.sel.begin() + k, by_value);
         for (int i = 0; i < k; ++i) { const int c = s.sel[i]; s.cy[i] = A[c]; s.cz[i] = B[c]; s.cg[i] = G[c]; s.alive[i] = 1; }
+        // 'from' on, the candidates still alive are moved up as the distances to r are fetched
         auto remove = [&](int r, float gr, int from) {
-            const float* W = row(r); for (int i = from; i < k; ++i) s.cw[i] = W[s.sel[i]];
+            const float* W = row(r); int w = from;
+            for (int i = from; i < k; ++i) { const int32_t c = s.sel[i]; const int32_t al = s.alive[i]; s.sel[w] = c; s.cy[w] = s.cy[i]; s.cz[w] = s.cz[i]; s.cg[w] = s.cg[i]; s.cw[w] = W[c]; w += al; }
+            s.st.link_skips += k - w; k = w; for (int i = from; i < k; ++i) s.alive[i] = 1;
             const int f = from / 16 * 16; for (int i = f; i < from; ++i) s.cw[i] = INFINITY;
             K.link(&s.cy[f], &s.cz[f], &s.cg[f], &s.cw[f], A[r], B[r], gr, k - f, &s.alive[f]);
         };
         if (first) for (int i = 0; i < s.ntreated && k > 0; ++i) remove(s.treated[i], G[s.treated[i]], 0);
-        int passes = 0;
+        int passes = 0, taken = 0;
         for (int i = 0; i < k; ++i) {
             if (!s.alive[i]) { s.st.link_skips++; continue; }
-            offer(s.sel[i]); if (i + 1 < k && passes < 24) { remove(s.sel[i], G[s.sel[i]], i + 1); ++passes; }
+            const int c = s.sel[i]; if (i + 1 < k && passes < 24) { remove(c, G[c], i + 1); ++passes; }
+            s.sel[taken++] = c;
         }
+        offer(s.sel.data(), taken);
     }
     // carry the visit out
     void commit(Plan& p) {

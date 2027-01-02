@@ -465,7 +465,7 @@ On random and manifold data Perseus is 1.8–4× faster than GUDHI's fastest mod
 
 The torus row is the long-bar case: the lazy engine passes its budget and the explicit route at the certified threshold finishes (Cecher stops with an allocation failure under 6 GB). On 500 points on a 2-sphere in R¹⁰ through H2, Cecher runs out of 6 GB after 6 minutes; Perseus takes 8 s.
 
-**H2 and up since the vectorised enumeration** (26 Dec 2026, the machine of the Veločech table; whole commands, Q proved, medians of 3, one run where it takes over 20 s). The rows of the tables above from R⁶ on in degree 2 and 3 were measured before it. "Before" is the commit before, with one thread. All barcodes agree, except that the first program was stopped in the last row.
+**H2 and up since the vectorised enumeration** (26 Dec 2026, a 2-core Xeon @ 2.80 GHz; whole commands, Q proved, medians of 3, one run where it takes over 20 s). The rows of the tables above from R⁶ on in degree 2 and 3 were measured before it. "Before" is the commit before, with one thread. All barcodes agree, except that the first program was stopped in the last row.
 
 | input | degrees | before | now, 1 thread | now, 2 threads |
 |---|---|---|---|---|
@@ -483,52 +483,53 @@ The torus row is the long-bar case: the lazy engine passes its budget and the ex
 | uniform in the cube, 100 points, R⁸ | H≤3 | 1.37 s | 0.32 s | 0.27 s |
 | uniform in the cube, 25 points, R¹¹ | H≤10 | over 200 s (stopped) | 7.04 s | 3.78 s |
 
-**Against Veločech** (measured 26 Dec 2026; commit aeb92d6, F_2; a 2-core Xeon @ 2.80 GHz, another machine than above). `bench/cech_rd/vs_velocech.py`: whole commands, process start and files included, one thread each, medians of 3 runs, both built with `-march=native`. H≤1 is Veločech's program `velocech` (H1 only), H≤2 its `velocech_all_degrees`. The H1 and H2 barcodes agree bar for bar on every row. The last column is Veločech's time over that of Perseus with the Q barcode proved.
+**Against Veločech** (measured 1 Jan 2027; commit f39b2ce, F_2; a 2-core Xeon @ 2.30 GHz, another machine than above). `bench/cech_rd/vs_velocech.py`: whole commands, process start and files included, one thread each, medians of 3 runs, both built with `-march=native`. H≤1 is Veločech's program `velocech` (H1 only), H≤2 its `velocech_all_degrees`. The H1 and H2 barcodes agree bar for bar on every row. The last column is Veločech's time over that of Perseus with the Q barcode proved.
 
 | input | degrees | Perseus, Q proved | Perseus, F_2 | Veločech (F_2) | ratio |
 |---|---|---|---|---|---|
-| uniform in the cube, 1,000 points, R¹⁰ | H≤1 | 0.37 s | 0.33 s | 0.59 s | 1.6× |
-| uniform in the cube, 2,000 points, R¹⁰ | H≤1 | 1.19 s | 1.11 s | 2.09 s | 1.8× |
-| noisy sphere, 1,000 points, R¹⁰ | H≤1 | 0.56 s | 0.53 s | 1.24 s | 2.2× |
-| noisy sphere, 2,000 points, R¹⁰ | H≤1 | 2.22 s | 2.12 s | 4.96 s | 2.2× |
-| noisy flat 2-torus, 2,000 points, R¹⁰ | H≤1 | 0.64 s | 0.67 s | 1.45 s | 2.3× |
-| noisy flat 2-torus, 5,000 points, R¹⁰ | H≤1 | 5.88 s | 6.30 s | 14.65 s | 2.5× |
-| uniform in the cube, 1,000 points, R²⁰ | H≤1 | 1.57 s | 1.51 s | 4.56 s | 2.9× |
-| uniform in the cube, 300 points, R⁶⁰ | H≤1 | 0.24 s | 0.21 s | 0.74 s | 3.0× |
-| uniform in the cube, 3,000 points, R⁶ | H≤1 | 0.63 s | 0.61 s | 1.91 s | 3.0× |
-| uniform in the cube, 5,000 points, R³ | H≤1 | 0.12 s | 0.11 s | 4.33 s | 35.4× |
-| uniform in the cube, 5,000 points, R⁴ | H≤1 | 1.04 s | 1.00 s | 4.72 s | 4.5× |
-| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R³ | H≤1 | 0.10 s | 0.09 s | 4.68 s | 47.7× |
-| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | H≤1 | 3.11 s | 3.09 s | 6.73 s | 2.2× |
-| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R⁵⁰ | H≤1 | 1.63 s | 1.58 s | 2.48 s | 1.5× |
-| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | H≤1 | 4.33 s | 4.06 s | 5.48 s | 1.3× |
-| uniform in the cube, 5,000 points, R¹⁰ | H≤1 | 7.14 s | 6.93 s | 14.27 s | 2.0× |
-| noisy torus of R³ in R^d (noise 0.05), 10,000 points, R⁹ | H≤1 | 16.90 s | 17.34 s | 42.39 s | 2.5× |
-| noisy sphere, 5,000 points, R¹⁰ | H≤1 | 13.49 s | 12.89 s | 40.14 s | 3.0× |
-| uniform in the cube, 300 points, R⁸ | H≤2 | 0.91 s | 0.88 s | 3.10 s | 3.4× |
-| noisy flat 2-torus, 400 points, R⁶ | H≤2 | 3.29 s | 3.21 s | 6.44 s | 2.0× |
-| noisy sphere, 500 points, R⁵ | H≤2 | 0.41 s | 0.41 s | 13.35 s | 32× |
-| uniform in the cube, 300 points, R¹⁰ | H≤2 | 2.84 s | 2.77 s | 5.73 s | 2.0× |
-| 2-sphere, 200 points, R¹⁰ | H≤2 | 0.49 s | 0.48 s | 0.95 s | 1.9× |
-| 2-sphere, 500 points, R¹⁰ | H≤2 | 8.01 s | 8.41 s | 23.31 s | 2.9× |
+| uniform in the cube, 1,000 points, R¹⁰ | H≤1 | 0.27 s | 0.24 s | 0.36 s | 1.34× |
+| uniform in the cube, 2,000 points, R¹⁰ | H≤1 | 0.86 s | 0.82 s | 1.36 s | 1.57× |
+| noisy sphere, 1,000 points, R¹⁰ | H≤1 | 0.39 s | 0.37 s | 0.68 s | 1.73× |
+| noisy sphere, 2,000 points, R¹⁰ | H≤1 | 1.47 s | 1.45 s | 3.03 s | 2.1× |
+| noisy flat 2-torus, 2,000 points, R¹⁰ | H≤1 | 0.43 s | 0.43 s | 1.11 s | 2.6× |
+| noisy flat 2-torus, 5,000 points, R¹⁰ | H≤1 | 4.44 s | 4.56 s | 10.85 s | 2.4× |
+| uniform in the cube, 1,000 points, R²⁰ | H≤1 | 1.16 s | 1.05 s | 1.98 s | 1.71× |
+| uniform in the cube, 300 points, R⁶⁰ | H≤1 | 0.16 s | 0.14 s | 0.18 s | 1.16× |
+| uniform in the cube, 3,000 points, R⁶ | H≤1 | 0.52 s | 0.51 s | 1.43 s | 2.7× |
+| uniform in the cube, 5,000 points, R³ | H≤1 | 0.09 s | 0.08 s | 3.25 s | 36× |
+| uniform in the cube, 5,000 points, R⁴ | H≤1 | 0.85 s | 0.83 s | 3.57 s | 4.2× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R³ | H≤1 | 0.07 s | 0.07 s | 3.65 s | 50× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | H≤1 | 2.28 s | 2.20 s | 5.40 s | 2.4× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R⁵⁰ | H≤1 | 0.86 s | 0.84 s | 1.31 s | 1.52× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | H≤1 | 1.75 s | 1.71 s | 1.90 s | 1.09× |
+| uniform in the cube, 5,000 points, R¹⁰ | H≤1 | 5.39 s | 4.48 s | 9.07 s | 1.68× |
+| noisy torus of R³ in R^d (noise 0.05), 10,000 points, R⁹ | H≤1 | 12.24 s | 12.24 s | 31.77 s | 2.6× |
+| noisy sphere, 5,000 points, R¹⁰ | H≤1 | 8.99 s | 8.62 s | 22.06 s | 2.5× |
+| uniform in the cube, 300 points, R⁸ | H≤2 | 0.70 s | 0.69 s | 2.18 s | 3.1× |
+| noisy flat 2-torus, 400 points, R⁶ | H≤2 | 2.23 s | 2.23 s | 3.96 s | 1.78× |
+| noisy sphere, 500 points, R⁵ | H≤2 | 0.32 s | 0.31 s | 7.85 s | 25× |
+| uniform in the cube, 300 points, R¹⁰ | H≤2 | 1.93 s | 1.90 s | 3.38 s | 1.75× |
+| 2-sphere, 200 points, R¹⁰ | H≤2 | 0.38 s | 0.38 s | 0.59 s | 1.56× |
+| 2-sphere, 500 points, R¹⁰ | H≤2 | 5.89 s | 5.98 s | 17.97 s | 3.1× |
 
 In R³ Perseus uses its Delaunay engine, not the edge engine. The margin is least where points nearly fill a high-dimensional space with noise (the torus in R¹⁰⁰).
 
-With two threads each (`BENCH_THREADS=2`, all cores of this machine; Veločech uses them for the distances, the edge engine also for planning the visits), H≤1, 26 Dec 2026:
+With two threads each (`BENCH_THREADS=2`, all cores of this machine; Veločech uses them for the distances, the edge engine also for planning the visits), H≤1, 1 Jan 2027:
 
 | input | Perseus, Q proved | Veločech (F_2) | ratio |
 |---|---|---|---|
-| uniform in the cube, 2,000 points, R¹⁰ | 0.89 s | 1.88 s | 2.1× |
-| noisy sphere, 2,000 points, R¹⁰ | 1.58 s | 4.60 s | 2.9× |
-| noisy flat 2-torus, 2,000 points, R¹⁰ | 0.44 s | 1.33 s | 3.0× |
-| uniform in the cube, 1,000 points, R²⁰ | 1.33 s | 4.33 s | 3.3× |
-| uniform in the cube, 3,000 points, R⁶ | 0.49 s | 1.70 s | 3.5× |
-| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | 2.60 s | 5.59 s | 2.2× |
-| noisy flat 2-torus, 5,000 points, R¹⁰ | 4.16 s | 13.80 s | 3.3× |
-| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | 2.24 s | 6.51 s | 2.9× |
-| uniform in the cube, 5,000 points, R¹⁰ | 5.17 s | 13.60 s | 2.6× |
+| uniform in the cube, 2,000 points, R¹⁰ | 0.64 s | 1.15 s | 1.80× |
+| noisy sphere, 2,000 points, R¹⁰ | 1.09 s | 2.79 s | 2.6× |
+| noisy flat 2-torus, 2,000 points, R¹⁰ | 0.27 s | 0.95 s | 3.5× |
+| uniform in the cube, 1,000 points, R²⁰ | 0.87 s | 1.85 s | 2.1× |
+| uniform in the cube, 3,000 points, R⁶ | 0.36 s | 1.06 s | 2.9× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R⁵⁰ | 0.55 s | 1.10 s | 2.0× |
+| noisy torus of R³ in R^d (noise 0.05), 2,000 points, R¹⁰⁰ | 1.14 s | 1.66 s | 1.46× |
+| noisy flat 2-torus, 5,000 points, R¹⁰ | 2.55 s | 9.26 s | 3.6× |
+| noisy torus of R³ in R^d (noise 0.05), 5,000 points, R⁹ | 1.29 s | 3.98 s | 3.1× |
+| uniform in the cube, 5,000 points, R¹⁰ | 3.28 s | 8.11 s | 2.5× |
 
-The reductions themselves run in order, so the gain from a second thread is 1.1–1.7×. More than two threads were not measured.
+The reductions themselves run in order, so the gain from a second thread is 1.3–1.8×. More than two threads were not measured.
 
 ### Vietoris–Rips (measured 25 Nov 2026, 2-core Xeon)
 
