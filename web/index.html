@@ -89,7 +89,7 @@ This is the Z/2 in H<sub>1</sub>(RP<sup>3</sup>; Z), detected and located in the
 <ul>
   <li><b>Čech and alpha persistence</b> of point clouds in any dimension (<code>--filtration cech</code>, <code>perseus.cech</code>), exact and certified over Q, with engines of their own for the plane, for space and for high dimension.</li>
   <li><b>Representative cycles and cocycles</b> for every interval (<code>--cycles</code>, <code>--cocycles</code>), over Q as primitive integer chains.</li>
-  <li><b>Much faster Vietoris–Rips</b> where intervals are long or many: H<sub>2</sub> of 400 points on a sphere takes 0.07 s instead of 5.9 s.</li>
+  <li><b>Much faster Vietoris–Rips</b> where intervals are long or many: H<sub>2</sub> of 400 points on a sphere takes 0.07 s instead of 5.9 s. Large inputs with thousands of intervals alive at once no longer stall: H<sub>2</sub> of 3,096 points on O(3), just after its two components meet, takes about 15 s over F<sub>2</sub> instead of more than five minutes.</li>
   <li><b>A drop-in replacement for ripser.py:</b> change one import.</li>
   <li><b>Faster volumes and 4D grids</b>, on all cores, and faster integral homology of dense complexes by modular methods with a proof.</li>
   <li><b>Python wheels</b> for Windows, Python 3.14 and Linux on ARM.</li>
@@ -339,7 +339,7 @@ perseus.rips(points=X, maxdim=2, coeff=2)          # just F_2</pre>
   <tr><td>sphere (192 points), H≤2</td><td><b>0.01 s</b></td><td>1.24 s</td><td>0.74 s</td><td>0.19 s</td></tr>
   <tr><td>dragon (2000 points), H≤1</td><td><b>0.11 s</b></td><td>18.3 s</td><td>1.90 s</td><td>0.13 s</td></tr>
 </table>
-<p class="muted">Measured 1 Jan 2027; every barcode agrees. Perseus and Ripser are timed on the command line, including start-up and reading the file; RedZeD, which is a Python package, is timed in-process with the distances already in memory. With all tools in process on one thread, Perseus is faster than RedZeD on 38 of 39 inputs and 4% slower on one.</p>
+<p class="muted">Measured 1 Jan 2027; every barcode agrees. Perseus and Ripser are timed on the command line, including start-up and reading the file; RedZeD, which is a Python package, is timed in-process with the distances already in memory. With all tools in process on one thread, Perseus is faster than RedZeD on 38 of 39 inputs and 4% slower on one. On 61 further inputs neither RedZeD nor Ripser was faster on any; four of the 61 were not finished by any of the three in the time allowed (at least 90 s).</p>
 
 <h3>Čech and alpha (Q, proved, against F<sub>2</sub>)</h3>
 <table class="spec">
@@ -359,10 +359,11 @@ perseus.rips(points=X, maxdim=2, coeff=2)          # just F_2</pre>
   <tr><td>1024 points on O(3), H≤3</td><td>0.06 s</td><td>0.06 s</td><td>2</td></tr>
   <tr><td>4096 points on O(3), H≤3</td><td>0.36 s</td><td>0.38 s</td><td>2</td></tr>
   <tr><td>RP<sup>2</sup> (600 points), H≤2</td><td>0.02 s</td><td>0.02 s</td><td>2</td></tr>
+  <tr><td>450 points with random distances, H≤1</td><td>0.05 s</td><td>27 s</td><td>75 primes, the largest 770,227</td></tr>
   <tr><td>Linial–Meshulam complex, 70 vertices</td><td>0.03 s</td><td>3.5 s</td><td>7 primes</td></tr>
   <tr><td>Linial–Meshulam complex, 90 vertices</td><td>0.12 s</td><td>99 s</td><td>6 primes, one of 117 bits</td></tr>
 </table>
-<p class="muted">On geometric data a proof costs little beyond F<sub>2</sub>. Random 2-complexes near the threshold where their homology vanishes carry enormous torsion, and settling the hundreds of candidate primes their pivots produce takes most of the time; the default exact run never falls back to random primes.</p>
+<p class="muted">On geometric data a proof costs little beyond F<sub>2</sub>. It is expensive when there are many candidate primes, since each needs a run of its own; random distances are an example, and there a program that works over F<sub>2</sub> only, such as RedZeD, is much faster than the certified run. Random 2-complexes near the threshold where their homology vanishes carry enormous torsion, and settling the hundreds of candidate primes their pivots produce takes most of the time; the default exact run never falls back to random primes.</p>
 
 <h3>Finite groups, against HAP</h3>
 <table class="spec">
