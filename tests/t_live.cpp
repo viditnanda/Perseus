@@ -1,7 +1,8 @@
 // Degrees 2 and up in one pass over all live classes (RipsBackend::live_degree, live_labels.hpp) against the column engine: bars, explicit
 // pairs, clearing sets, and the pivots that are not units up to sign, over F_2, F_p, large primes and Q; from the start of a degree and when the
-// columns are given up in the middle. Random metrics, ties, spheres, tori, and suspensions of a projective plane and of a mod 3 Moore
-// space, whose torsion primes certify() must find.
+// columns are given up in the middle; with a label for every possible cell, with pages of labels, and when the pass runs out of memory.
+// Random metrics, ties, spheres, tori, and suspensions of a projective plane and of a mod 3 Moore space, whose torsion primes certify()
+// must find.
 // usage: t_live [inputs] [seed]
 #include "perseus/certify.hpp"
 #include "perseus/rips_engine.hpp"
@@ -22,8 +23,8 @@ struct Out {
     std::vector<std::vector<std::pair<double, double>>> bars; std::vector<std::unordered_map<uint64_t, uint64_t>> finite; std::vector<std::vector<uint64_t>> essential, clear; std::set<std::pair<int, uint64_t>> units; bool unlucky = false;
     bool operator==(const Out& o) const { return bars == o.bars && finite == o.finite && essential == o.essential && clear == o.clear && units == o.units && unlucky == o.unlucky; }
 };
-template <class R> Out run(const RipsInput& I, int d, const R& ring, double after) {
-    RipsBackend B(I, d); B.pass_after = after; RipsPairs p; B.pairs = &p; B.start_pairs(p); const auto r = B.run(ring, 0, d, nullptr); Out o; o.unlucky = r.unlucky;
+template <class R> Out run(const RipsInput& I, int d, const R& ring, double after, size_t limit = (size_t)2 << 30) {
+    RipsBackend B(I, d); B.pass_after = after; B.pass_limit = limit; RipsPairs p; B.pairs = &p; B.start_pairs(p); const auto r = B.run(ring, 0, d, nullptr); Out o; o.unlucky = r.unlucky;
     for (int k = 2; k <= d; ++k) {
         o.bars.emplace_back(); for (auto& x : r.bars[k]) o.bars.back().push_back({x.birth, x.death});
         o.finite.emplace_back(p.finite[k].begin(), p.finite[k].end()); o.essential.emplace_back(p.essential[k].begin(), p.essential[k].end()); std::sort(o.essential.back().begin(), o.essential.back().end());
@@ -35,6 +36,11 @@ template <class R> Out run(const RipsInput& I, int d, const R& ring, double afte
 template <class R> void compare(const RipsInput& I, int d, const R& ring, int t) {
     const Out ref = run(I, d, ring, 1e300); nonunits += (long)ref.units.size();
     for (double after : {-1.0, 0.01, 0.1}) check(run(I, d, ring, after) == ref, "one pass", t);
+    // too little room for a label of every possible k-cell: pages; with less still, the pass gives up on the way or is not begun
+    long double c = 4, sets = 0; const int k = 2 + t % (d - 1); for (int i = 0; i <= k; ++i) c = c * (I.n - i) / (i + 1);
+    for (double x : I.lower) sets += x <= I.threshold;
+    sets = 8 * (sets + 2 * I.n) * ((I.n + 63) / 64);
+    for (long double room : {c - 1, c / 2, c / 20}) check(run(I, d, ring, t % 2 ? -1.0 : 0.01, (size_t)(sets + std::max(room, 0.0L))) == ref, "one pass with little memory", t);
 }
 typedef std::vector<std::array<int, 3>> Tri;
 // barycentric subdivision (a flag complex) of a triangulated polygon with edges identified, suspended: weights for a graph
