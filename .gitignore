@@ -20,7 +20,7 @@ output_*.txt
 /t_cubes
 t_cech_h1
 /t_cech_plane
-/t_collapse_demand
+/t_collapse_rule
 /t_h1_classes
 /t_h2_table
 /t_live

@@ -183,21 +183,32 @@ The output is the Q barcode, a complete description of the bad primes (explicitl
 
 **4.4 Fast iterated edge collapse.** This is engineering on Glisse–Pritam's algorithm (1.9): bitset common neighbourhoods and the "already covered" trim test. Together with the keep-only-if-it-removes rule above, this is why the combination beats both edge collapse followed by Ripser and our engine without collapse.
 
-*Whether to collapse.* Part of what collapse offers, the cone levels, the engine has for free (an edge is dominated when it enters iff its level is a cone, 4.1). Only the rest can pay, and neither fixed choice is safe: on 1,093 timed inputs (`bench/collapse_choice`: synthetic shapes, noise, graphs, correlations, real data; H≤2 to H≤7, full and cut off) collapsing up front, the old default, cost up to 36 times the better choice, and never collapsing up to 59 times. Without collapse a run gets expensive in two ways.
+*Whether to collapse.* Part of what collapse offers, the cone levels, the engine has for free (an edge is dominated when it enters iff its level is a cone, 4.1). Only the rest can pay. With `--collapse auto` two counts, known before the run, decide. Let ρ be the sum of C(m, k−1) over the levels that are not cones, m being the number of common earlier neighbours of the level's edge and k the top degree, divided by the number of edges times (1 + the mean number of common neighbours of an edge, from 256 edges). The numerator bounds the cells to be listed, the denominator follows the work of a collapse. If ρ > 3 the collapse goes first: in practice a matter of high degrees, for of the 1,794 inputs below this sends 56 to the collapse, 53 of them with k ≥ 4. It also goes first when k ≥ 3, at most half of the pairs are edges, and the same sum is more than 5 per edge. Otherwise there is none. Each component of a disconnected graph is judged by itself. The clock is never read, so the same input takes the same route and gives the same certificate.
 
-1. *Many cells to list.* This shows at the outset. Let ρ be the sum of C(m, k−1) over the levels that are not cones, m being the number of common earlier neighbours of the level's edge and k the top degree, divided by the number of edges times (1 + the mean number of common neighbours of an edge, from 256 edges). The numerator bounds the cells to be listed, the denominator follows the work of a collapse. If ρ > 3, the collapse goes first; when it turns out useless it has cost little compared with the run.
-2. *Long bars*, whose columns fill up. No count we tried shows them: for delay embeddings ρ is small. So otherwise the run starts without collapse and counts its operations, in units of roughly a nanosecond. Only when it has spent 3 times the predicted cost of a collapse, 19·E^0.47·(1 + non-cone levels)^0.91·(1 + mean common neighbours)^0.37, does it stop. It then tests 256 edges: if at most a fifth of them are dominated at birth by a vertex that dominates them ever after, it goes on without collapse for good. Else the collapse gets as many operations as the run has spent, and so on in turn (it is resumable), and if it removes enough edges the run starts again on the result.
+*The first condition* was measured on 1,794 inputs (`bench/collapse_choice`: synthetic shapes, noise, graphs, correlations, real data; H≤2 to H≤7, full and cut off; 31 Dec 2026, one thread). The threshold 3 was fitted to the first 1,042. The next 466 were made for earlier versions of the rule. The last 286 were made with the code frozen, their sizes, degrees and cut-offs drawn at random. Geometric mean and maximum of the ratio to the better of the two fixed choices over the runs of more than 3 ms, and the number of these more than 2 times off:
 
-The clock is never read, so the same input takes the same route and gives the same certificate. Edge density, mean and maximal degree, common neighbours, the share of cones and the share of removable edges were tried as single predictors with a threshold per degree; each says something, none avoids losses of 9 times or more on families left out of the fit. This is a heuristic: thresholds and cost formula are fitted to the 1,093 inputs. The 234 others were made after the rule was fixed, on 17 kinds of data, most of them new, and nothing was tuned on them. F_2, seconds in total, geometric mean and maximum of the ratio to the better choice, and the number of inputs more than 3 times off:
+| F_2 | fitted, 1,042: mean | worst | > 2× | earlier, 466: mean | worst | > 2× | held out, 286: mean | worst | > 2× |
+|---|---|---|---|---|---|---|---|---|---|
+| never | 1.07 | 33 | 10 | 1.22 | 125 | 18 | 1.02 | 3.5 | 1 |
+| always | 1.81 | 75 | 111 | 1.79 | 115 | 68 | 1.53 | 4.4 | 26 |
+| ρ > 3 | 1.02 | 2.4 | 3 | 1.04 | 5.6 | 1 | 1.02 | 1.4 | 0 |
 
-| | fitted, 1,093: total | mean | worst | > 3× | unseen, 234: total | mean | worst | > 3× |
+Certified Q runs give the same picture (ρ > 3: 1.04, 1.06 and 1.02 on average, at worst 2.6, 6.2 and 1.4). In total never collapsing is as fast; the rule is there for the few inputs in high degree where that is many times slower. A collapse up front for each component, the default until then, took 7.5 s (F_2, H_2, threshold 1.5) on two distant unit spheres of 1,100 points each that now take 0.5 s.
+
+*The second condition* (1 Jan 2027) is for large sparse graphs. None of the 1,794 inputs has 800 points or more in H_3 or above, and there ρ > 3 asks too much: on samples of SO(3), O(3), 3-tori and spheres ρ is often below 1, and yet the collapse removes seven edges in eight and makes the run up to 8 times faster, over Q all the more when bad primes cost further runs. So 197 inputs of this kind were added (`gen_large.py`, `results_large.csv`; 700 to 4,000 points, 0.6 to 70% of the pairs, H≤2 to H≤4). The number 5 was chosen on 120 of them, where anything from 5 to 10 does equally well; the other 77 have other shapes, except O(3), and were timed once the code was frozen. Same measure as above, without the runs on which both fixed choices ran out of time (2-core cloud machine, both cores busy):
+
+| held out, 77 | F_2: mean | worst | > 2× | total | Q: mean | worst | > 2× | total |
 |---|---|---|---|---|---|---|---|---|
-| better choice each time | 33.0 | 1 | 1 | 0 | 22.8 | 1 | 1 | 0 |
-| never | 49.5 | 1.09 | 59 | 22 | 23.5 | 1.21 | 108 | 10 |
-| up front (default before) | 65.5 | 1.46 | 36 | 66 | > 67.6 | 1.57 | > 71 | 18 |
-| rule | 42.2 | 1.10 | 5.0 | 10 | 23.3 | 1.11 | 11 | 1 |
+| never | 1.13 | 12 | 2 | 43 s | 1.19 | 11 | 4 | 44 s |
+| always | 1.43 | 6.0 | 7 | 43 s | 1.27 | 2.4 | 2 | 34 s |
+| ρ > 3 only | 1.09 | 12 | 1 | 37 s | 1.14 | 11 | 2 | 36 s |
+| both conditions | 1.07 | 2.7 | 1 | 34 s | 1.08 | 3.3 | 2 | 31 s |
 
-(Two runs up front were stopped after 12 s, and eight inputs on which both fixed choices ran out of time are left out.) The 11 is a run of 1 ms; among runs over 50 ms the worst is 4.5 on the fitted inputs and 2.8 on the others. What is still lost is lost on long bars: a delay embedding of 1,500 points takes 3.8 s, 9.9 s without collapse and 1.0 s with it from the start. Not used with cocycles (no collapse at all), on neighbour lists, or for the components of a disconnected graph, which are still collapsed up front.
+Of the earlier inputs 1,688 could be made again (the rest need the real data); the second condition changes the choice on 49 of them, all small, and no average by more than 0.005. Whole program, one thread, best of 7: `o3_4096` through H_3 over Q takes 0.58 s at threshold 1.4 and 0.86 s at 1.6, against 0.99 and 1.83 s with the first condition alone and 0.71 and 0.94 s for 6.1.0.
+
+What is still lost: a Rössler attractor of 2,116 points takes 1.2 s in H_3 instead of 0.45 s, and samples of CP² up to 1.8 times as long as without the collapse. The other way, closed surfaces over Q, where almost every level is a cone, would gain up to 2.7 times from a collapse in runs of less than half a second. The share of edges that a vertex dominates from the start, tried again, does not tell these apart.
+
+An earlier version also watched the run and handed over to the collapse when it became expensive, by a fitted cost formula. It had been tuned to the engine before 4.18–4.20; with those it was no better than the first condition alone, and is gone. Not used with cocycles (no collapse at all) or on neighbour lists.
 
 **4.5 Multi-modular lanes throughout.** Every engine is templated on a coefficient ring: F_2 as bytes, F_p, or Q as K Montgomery lanes. The certificate layer is generic over backends. Engineering.
 
@@ -272,11 +283,13 @@ The enumeration of columns tests for apparent pairs with the bitset of common ea
 
 Both leave the pairs, columns and pivot values as they were. Compared with the previous engine on 6,000 random inputs (H≤2 and H≤3, tied, generic, Euclidean and with infinite distances, up to 89 points) over F_2, F_3 and, up to 40 points, Q: identical pairs, cleared cells, column counts and non-unit pivots. We do not know of an earlier use of the windows.
 
+*Few edges, but not few enough for lists.* When at most a tenth of the pairs are edges, the cofaces of a cell come from the intersection of its vertices' neighbour bitsets, 64 vertices to a word, and only their levels are read from the tables. The scan of whole rows, which vectorises, is for denser graphs. Same cells in the same order.
+
 *Neighbour lists.* On a sparse graph the same engine runs on sorted neighbour lists with edge ranks, as Ripser's sparse mode does, instead of n × n tables: cofaces come from merging the lists of the vertices, and in the H1 engine the triangles of an edge from merging two lists. Same order, so the same output, pivots included (the 6,000 inputs above, given as edge lists). `auto` uses lists when the average degree is at most n/100. This replaced building the whole flag complex, which was up to 40 times slower than ripser.py on such inputs.
 
 *Vertex births.* A simplex of positive dimension enters with its last edge, so births only matter in degree 0: before its birth a vertex is an isolated point to every other degree.
 
-*Edge collapse.* It was tuned for the slower engine, and with this one it often costs more than it saves; see 4.4 for how the choice is made now.
+*Edge collapse.* It was tuned for the slower engine, and with this one it often costs more than it saves; see 4.4 for how the choice is made now. A collapsed graph that is sparse enough goes on neighbour lists.
 
 **4.13 H0 and H1 by a sweep over the edges (`cech_h1.hpp`).** The plan is Veločech's (1.26); no code is shared. What is different:
 * *Sweep.* Each edge has a value below which no critical triangle contains it: its length if it is uncrowded, and otherwise the largest circle through its ends and a nearby point inside its ball, which is usually far longer. Edges are visited in the order of these values. A visit looks at cofaces up to 4/3 of the position of the sweep; an edge still nonzero there is parked and returns when the sweep reaches that limit, by which time it has usually died. A long bar therefore costs no long search, and most crowded edges are never visited.
@@ -334,7 +347,7 @@ The order inside a level is that of the column engine. The explicit pairs and th
 
 Two things make it fast. *Labels are shared:* very many cells have the same F, so each combination is stored once (`live_labels.hpp`) and a cell holds its number. A death rewrites the labels that contain the class; when two become equal they are linked, and the cells are not touched. *Zeros are not visited:* bitsets record, for every edge and vertex and for the present level, where F may be nonzero, and the search through the cliques is confined to them.
 
-*When.* The columns start. When they have cost 0.6 times the predicted cost of the pass, which follows from the number of k-cells at the levels that are not cones, the degree starts again with the pass; it needs 4 bytes for each of the C(n, k+1) possible cells, at most 2 GB. Sparse input and runs that want cocycles stay with the columns.
+*When.* The columns start. When they have cost 0.6 times the predicted cost of the pass, which follows from the number of k-cells at the levels that are not cones and from the memory pages its labels touch for the first time (400 ns each), the degree starts again with the pass. This is ski rental: change when the columns have cost what the pass costs, and the work is at most twice that of the better way, whatever the input, as far as the prediction holds. The factor 0.6 corrects the prediction, which is 1.6 times the measured cost (median of 180 runs; a tenth are below 0.6 times and a tenth above 4 times). A rule that also looked at the recent cost per column was tried and did no better on held-out inputs. The pass needs 4 bytes for each of the C(n, k+1) possible cells, at most 2 GB. Sparse input and runs that want cocycles stay with the columns.
 
 *H_1 below other degrees.* The engine of 4.18 now also serves runs up to H_2 and beyond. For this it visits the triangles of a level in colex order, pairs a new edge with its first triangle, and at a cone level looks at the triangle with the apex only. Its pairs are then those of the column engine, and degree 2 can clear with them.
 
