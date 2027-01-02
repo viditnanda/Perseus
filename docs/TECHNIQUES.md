@@ -199,10 +199,13 @@ Certified Q runs give the same picture (ρ > 3: 1.04, 1.06 and 1.02 on average, 
 
 | held out, 77 | F_2: mean | worst | > 2× | total | Q: mean | worst | > 2× | total |
 |---|---|---|---|---|---|---|---|---|
-| never | 1.13 | 12 | 2 | 43 s | 1.19 | 11 | 4 | 44 s |
-| always | 1.43 | 6.0 | 7 | 43 s | 1.27 | 2.4 | 2 | 34 s |
-| ρ > 3 only | 1.09 | 12 | 1 | 37 s | 1.14 | 11 | 2 | 36 s |
-| both conditions | 1.07 | 2.7 | 1 | 34 s | 1.08 | 3.3 | 2 | 31 s |
+| never | 1.14 | 12 | 2 | 43 s | 1.20 | 11 | 4 | 49 s |
+| always | 1.41 | 5.96 | 7 | 43 s | 1.25 | 2.37 | 2 | 40 s |
+| ρ > 3 only | 1.10 | 12 | 1 | 37 s | 1.15 | 11 | 2 | 41 s |
+| both conditions | 1.08 | 2.72 | 1 | 34 s | 1.09 | 3.28 | 2 | 37 s |
+| both conditions, run as shipped | 1.13 | 3.02 | 1 | 36 s | 1.14 | 3.29 | 2 | 38 s |
+
+The first four rows are put together from the timings of the two fixed choices; the last is timed, and also pays for the decision and for building the engine twice where a collapse goes first.
 
 Of the earlier inputs 1,688 could be made again (the rest need the real data); the second condition changes the choice on 49 of them, all small, and no average by more than 0.005. Whole program, one thread, best of 7: `o3_4096` through H_3 over Q takes 0.58 s at threshold 1.4 and 0.86 s at 1.6, against 0.99 and 1.83 s with the first condition alone and 0.71 and 0.94 s for 6.1.0.
 

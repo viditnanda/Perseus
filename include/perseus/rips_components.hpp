@@ -1,6 +1,7 @@
 // Independent components of the final radius graph give a direct sum at every filtration value.
 #pragma once
 #include "certify.hpp"
+#include "parse_num.hpp"
 #include "collapse.hpp"
 #include "rips_engine.hpp"
 #include "rips_sparse.hpp"
@@ -40,7 +41,7 @@ inline bool use_rips_components(const std::vector<WEdge>& edges, const std::stri
                                 bool zero, bool torsion) {
     if (edges.empty() || md < 0 || zero || torsion || !extra_fields.empty()) return false;
     if (coeff.empty() || coeff == "Q" || coeff == "q" || coeff == "0") return mode != "fast";
-    return is_prime64(std::stoull(coeff));
+    return is_prime64(to_uint64(coeff));
 }
 
 // A component as input for its engine: on neighbour lists when it is sparse, else on tables.

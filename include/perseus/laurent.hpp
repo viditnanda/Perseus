@@ -21,6 +21,7 @@
 // if it were a field (a non-invertible pivot splits g).
 #pragma once
 #include "bigint.hpp"
+#include "parse_num.hpp"
 #include "numtheory.hpp"
 #include <vector>
 #include <map>
@@ -730,12 +731,12 @@ inline LaurentComplex read_laurent(std::istream& is) {
         std::istringstream ss(line); std::vector<std::string> t; std::string w; while (ss >> w) t.push_back(w);
         if (t.empty()) continue;
         if (t.size() < 2) throw std::runtime_error("laurent: line " + std::to_string(ln) + ": expected dim birth face:poly ...");
-        int d = std::stoi(t[0]); double b = std::stod(t[1]);
+        const std::string at = "laurent: line " + std::to_string(ln); int d = to_int(t[0], at); double b = to_double(t[1], at);
         std::vector<std::pair<int32_t, LPoly>> f;
         for (size_t i = 2; i < t.size(); ++i) {
             size_t c = t[i].find(':');
             if (c == std::string::npos) throw std::runtime_error("laurent: line " + std::to_string(ln) + ": a face is face:poly");
-            long long y = std::stoll(t[i].substr(0, c));
+            long long y = to_int64(t[i].substr(0, c), at);
             if (y < 0 || y >= (long long)X.size()) throw std::runtime_error("laurent: line " + std::to_string(ln) + ": a face must be an earlier cell");
             f.push_back({(int32_t)y, parse_lpoly(t[i].substr(c + 1))});
         }

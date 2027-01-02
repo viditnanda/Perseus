@@ -37,7 +37,7 @@
         <h1>Perseus</h1>
         <p class="hero__lede">Persistent homology over Q, together with every prime p for which coefficients in F<sub>p</sub> give a different answer, and a proof that the list is complete. Or simply over the field of your choice, quickly. And, beyond barcodes, homology over Z.</p>
       </div>
-      <nav class="hero__meta hero__jump" aria-label="Jump to"><a href="#get">version 6.1.0</a> · <a href="https://github.com/viditnanda/perseus">GitHub</a> · <a href="#start">examples</a> · <a href="#cite">MIT licence</a></nav>
+      <nav class="hero__meta hero__jump" aria-label="Jump to"><a href="#get">version 6.2.0</a> · <a href="https://github.com/viditnanda/perseus">GitHub</a> · <a href="#start">examples</a> · <a href="#cite">MIT licence</a></nav>
     </div>
   </div>
 </div>
@@ -48,7 +48,7 @@
   <nav class="toc" aria-label="On this page">
     <span class="label">On this page</span>
     <ol>
-      <li><a href="#new">What Perseus 6 does, and what is new in 6.1</a></li>
+      <li><a href="#new">What Perseus 6 does, and what is new in 6.2</a></li>
       <li><a href="#get">Download, install, compile</a></li>
       <li><a href="#start">Getting started: examples</a></li>
       <li><a href="#usage">Basic usage</a></li>
@@ -68,14 +68,14 @@
   <div class="doc__body">
 
     <section id="new" aria-labelledby="new-h">
-      <h2 id="new-h">What Perseus 6 does, and what is new in 6.1</h2>
+      <h2 id="new-h">What Perseus 6 does, and what is new in 6.2</h2>
       <div class="prose">
 <p>Perseus 6 is a complete rewrite, ten years after Perseus 4. It offers:</p>
 <ul>
   <li><b>Rational barcodes with a proof.</b> One run gives you the barcode over Q and all <em>bad primes</em>: the primes p for which the F<sub>p</sub> barcode is different. For each bad prime it tells you exactly which intervals change. The rational computation is exact, so the certificate is a proof, and on typical data it costs little more than computing over a single prime field.</li>
-  <li><b>General inputs.</b> Vietoris–Rips filtrations of point clouds and distance matrices, clique filtrations of weighted graphs, cubical complexes (images and volumes, including periodic ones, straight from numpy), simplicial complexes, simplicial sets, and filtered chain complexes over Z.</li>
+  <li><b>General inputs.</b> Vietoris–Rips filtrations of point clouds and distance matrices, Čech (equivalently, alpha) filtrations of point clouds in any dimension, clique filtrations of weighted graphs, cubical complexes (images and volumes, including periodic ones, straight from numpy), simplicial complexes, simplicial sets, and filtered chain complexes over Z.</li>
   <li><b>Integral answers.</b> Homology over Z of filtered complexes, images of H<sub>*</sub>(K<sub>s</sub>; Z) → H<sub>*</sub>(K<sub>t</sub>; Z), and the torsion of H<sub>*</sub>(K<sub>t</sub>; Z) at every step of a filtration; magnitude homology of graphs; chain complexes over Z[t, t<sup>−1</sup>]; homology and cohomology rings of finite groups.</li>
-  <li><b>Speed.</b> On 2D images it is faster than GUDHI's dedicated image algorithm; on volumes and 4D grids it is 1.4–3.7× faster than Cubical Ripser and, on one thread, 11–52× faster than GUDHI; for Vietoris–Rips in degree 2 and up it is usually much faster than Ripser and than edge collapse followed by Ripser; for group homology it is often hundreds of times faster than HAP. See <a href="#perf">performance</a>, including where other tools win.</li>
+  <li><b>Speed.</b> On 2D images it is faster than GUDHI's dedicated image algorithm; on volumes and 4D grids it is 1.4–3.7× faster than Cubical Ripser and, on one thread, 11–52× faster than GUDHI; for Vietoris–Rips it is faster than Ripser and, on 38 of 39 inputs, than RedZeD; for alpha complexes it is 1.7–16× faster than GUDHI; for group homology it is often hundreds of times faster than HAP. See <a href="#perf">performance</a>, including where other tools win.</li>
 </ul>
 <div class="callout">
 For example, take 1024 points sampled from O(3), which is two copies of SO(3) ≅ RP<sup>3</sup>. Perseus proves that 2 is the only bad prime:
@@ -85,23 +85,24 @@ For example, take 1024 points sampled from O(3), which is two copies of SO(3) �
 </ul>
 This is the Z/2 in H<sub>1</sub>(RP<sup>3</sup>; Z), detected and located in the filtration.
 </div>
-<h3>New in 6.1</h3>
+<h3>New in 6.2</h3>
 <ul>
-  <li><b>The default certificate is always a proof.</b> In 6.0 the default fell back to random primes when 64-bit integers overflowed; now exact big rationals take over where needed, and they are fast enough that this costs little. Random primes run only on request (<code>--mode fast</code>), clearly labelled as not a proof.</li>
-  <li><b>New engines for cubical complexes:</b> a planar engine for 2D images (6.5–26× faster than 6.0 in our tests) and a discrete-gradient engine for 3D and 4D grids (2–4× faster than 6.0, with less memory).</li>
-  <li><b>New inputs and integral outputs:</b> torsion along filtrations (<code>--torsion</code>), integral homology and images (<code>--integral</code>, <code>--image</code>), simplicial sets, nerves and bar constructions, magnitude homology, Laurent coefficients, and finite groups.</li>
-  <li><b>Getting-started examples</b> for every input, as shell scripts and Python scripts with their data (<a href="#start">below</a>).</li>
-  <li><b>Disconnected Vietoris–Rips filtrations</b> are split into their components, reduced in parallel, also for the certified rational barcode: 8,192 points of O(3) through H<sub>3</sub> take 2.2 s instead of 6.4 s, in half the memory.</li>
-  <li>Writing output files is about 8× faster, with byte-for-byte the same files.</li>
+  <li><b>Čech and alpha persistence</b> of point clouds in any dimension (<code>--filtration cech</code>, <code>perseus.cech</code>), exact and certified over Q, with engines of their own for the plane, for space and for high dimension.</li>
+  <li><b>Representative cycles and cocycles</b> for every interval (<code>--cycles</code>, <code>--cocycles</code>), over Q as primitive integer chains.</li>
+  <li><b>Much faster Vietoris–Rips</b> where intervals are long or many: H<sub>2</sub> of 400 points on a sphere takes 0.07 s instead of 5.9 s. Large inputs with thousands of intervals alive at once no longer stall: H<sub>2</sub> of 3,096 points on O(3), just after its two components meet, takes about 15 s over F<sub>2</sub> instead of more than five minutes.</li>
+  <li><b>A drop-in replacement for ripser.py:</b> change one import.</li>
+  <li><b>Faster volumes and 4D grids</b>, on all cores, and faster integral homology of dense complexes by modular methods with a proof.</li>
+  <li><b>Python wheels</b> for Windows, Python 3.14 and Linux on ARM.</li>
+  <li><b>Malformed numbers in input files are refused.</b> Before, a number was read up to the first character that did not fit: in a <code>cells</code> file <code>0:2</code> counted as <code>0</code>.</li>
 </ul>
-<p>The full list is in the <a href="https://github.com/viditnanda/perseus/blob/main/CHANGELOG.md">changelog</a>. Everything 6.0 computed, 6.1 computes identically, except that <code>--mode auto</code> now proves its answer.</p>
+<p>The full list is in the <a href="https://github.com/viditnanda/perseus/blob/main/CHANGELOG.md">changelog</a>. Well-formed input that 6.1 accepted gives the same barcodes and bad primes in 6.2.</p>
       </div>
     </section>
 
     <section id="get" aria-labelledby="get-h">
       <h2 id="get-h">Download, install, compile</h2>
       <div class="prose">
-<p>The current version is <strong>6.1.0</strong>. Download the executable for your operating system, install the Python module, or compile from source.</p>
+<p>The current version is <strong>6.2.0</strong>. Download the executable for your operating system, install the Python module, or compile from source.</p>
       </div>
       <div class="downloads" style="margin:16px 0 24px">
         <a class="download" href="https://github.com/viditnanda/perseus/releases/latest/download/perseus-linux-x86_64"><b>Linux</b><span>x86-64 · static</span></a>
@@ -125,7 +126,7 @@ cd python &amp;&amp; pip install --no-build-isolation .   # optional: Python mod
     <section id="start" aria-labelledby="start-h">
       <h2 id="start-h">Getting started: examples</h2>
       <div class="prose">
-<p>The <a href="https://github.com/viditnanda/perseus/tree/main/examples"><code>examples/</code></a> directory of the source has nine short examples, each as a shell script for the command line and as a Python script, with their input files. Each runs in a second or two and explains what it prints.</p>
+<p>The <a href="https://github.com/viditnanda/perseus/tree/main/examples"><code>examples/</code></a> directory of the source has twelve short examples, each as a shell script for the command line and as a Python script, with their input files. Each runs in a second or two and explains what it prints.</p>
 <table class="spec">
   <tr><th></th><th>topic</th><th>shows</th></tr>
   <tr><td>01</td><td>point clouds</td><td>Vietoris–Rips of points or distances; long and short intervals; output files</td></tr>
@@ -137,6 +138,9 @@ cd python &amp;&amp; pip install --no-build-isolation .   # optional: Python mod
   <tr><td>07</td><td>magnitude homology</td><td>graphs, with torsion</td></tr>
   <tr><td>08</td><td>Laurent coefficients</td><td>the trefoil's Alexander polynomial</td></tr>
   <tr><td>09</td><td>finite groups</td><td>group homology, cohomology rings, persistence along a series of groups</td></tr>
+  <tr><td>10</td><td>Čech and alpha</td><td>a noisy torus in R<sup>3</sup></td></tr>
+  <tr><td>11</td><td>representative cycles</td><td>a cycle for every interval</td></tr>
+  <tr><td>12</td><td>cocycles, ripser.py</td><td>a cocycle for every interval (command line); the drop-in for ripser.py (Python)</td></tr>
 </table>
 <pre class="cmd">sh examples/cli/01_point_cloud.sh                 # with perseus on your PATH (or PERSEUS=./perseus sh ...)
 python3 examples/python/01_point_cloud.py         # with the Python module installed</pre>
@@ -150,6 +154,8 @@ python3 examples/python/01_point_cloud.py         # with the Python module insta
 <p>Some examples:</p>
 <pre class="cmd">perseus points cloud.txt --maxdim 2             # Rips over Q, with the bad primes
 perseus points cloud.txt --maxdim 2 --coeff 3   # only the barcode over F_3
+perseus points cloud.txt --filtration cech      # Cech = alpha persistence, in any dimension
+perseus points cloud.txt --cycles out           # and a cycle for every interval, in out_cycles.json
 perseus distance dist.csv --maxdim 1 --fp 2,3   # over Q, plus F_2 and F_3
 perseus npy image.npy --periodic 0              # an image, periodic in axis 0
 perseus simplices complex.txt out               # writes out_k.txt, out_betti.txt, out_cert.json
@@ -164,14 +170,17 @@ bad primes: 2  (2 non-unit pivots)</pre>
   <tr><td><code>--fp p,q,…</code></td><td>also compute the barcodes over these prime fields</td></tr>
   <tr><td><code>--maxdim d</code></td><td>highest homological degree (default 1 for Rips and flag, the top dimension otherwise)</td></tr>
   <tr><td><code>--threshold r</code></td><td>Rips: ignore edges longer than r (default: the enclosing radius)</td></tr>
+  <tr><td><code>--filtration rips|cech|alpha</code></td><td>points: Vietoris–Rips (default), or Čech, which has the same barcode as alpha</td></tr>
+  <tr><td><code>--scale radius|squared|diameter</code></td><td>Čech: the unit of births and deaths (<code>squared</code> is GUDHI's convention)</td></tr>
+  <tr><td><code>--cycles</code>, <code>--cocycles</code></td><td>a representative cycle or cocycle for every interval (Čech: cycles only)</td></tr>
   <tr><td><code>--periodic 0,2</code></td><td>cubical: make these axes periodic</td></tr>
   <tr><td><code>--mode proved|fast</code></td><td>how the rational barcode is certified: exact arithmetic, a proof (default; <code>auto</code> is the same), or random primes with a bounded probability of error, not a proof; see <a href="#coeff">below</a></td></tr>
   <tr><td><code>--target t</code>, <code>--seed s</code></td><td>fast mode: aim for an error probability below 2<sup>−t</sup> (default 64); reproduce a run from its reported seed (a reproduced run is not certified)</td></tr>
   <tr><td><code>--no-classify</code></td><td>list the candidate primes without settling them</td></tr>
   <tr><td><code>--classify-by auto|sweep|rerun</code></td><td>explicit complexes: settle small candidate primes by batched sweeps or by one rerun each (default: whichever a timed sample predicts is cheaper)</td></tr>
   <tr><td><code>--integral</code>, <code>--image s,t</code>, <code>--torsion</code></td><td>explicit complexes: integral homology, images of maps, torsion along the filtration (<a href="#beyond">below</a>)</td></tr>
-  <tr><td><code>--engine e</code></td><td>Rips/flag: <code>auto</code>, <code>implicit</code> or <code>sparse</code>; cubical: <code>auto</code>, <code>planar</code>, <code>morse</code>, <code>classic</code> or <code>explicit</code></td></tr>
-  <tr><td><code>--collapse auto|on|full|off</code></td><td>Rips: iterated edge collapse before the reduction</td></tr>
+  <tr><td><code>--engine e</code></td><td>Rips/flag: <code>auto</code>, <code>implicit</code>, <code>lists</code> or <code>sparse</code>; Čech: <code>auto</code>, <code>plane</code>, <code>edges</code>, <code>delaunay</code>, <code>lazy</code> or <code>explicit</code>; cubical: <code>auto</code>, <code>planar</code>, <code>morse</code>, <code>classic</code> or <code>explicit</code></td></tr>
+  <tr><td><code>--collapse auto|on|full|off</code></td><td>Rips: iterated edge collapse before the reduction (default: only where it is expected to pay)</td></tr>
   <tr><td><code>--threads n</code></td><td>threads for settling candidate primes and independent components (default: all cores)</td></tr>
   <tr><td><code>--print ripser|perseus|json|none</code></td><td>what to print on the screen</td></tr>
   <tr><td><code>--stats</code></td><td>timings and engine statistics</td></tr>
@@ -279,6 +288,8 @@ r["barcode"][1]                                    # H1 as an (m, 2) array
 r["certificate"]["proof"]                          # True: proved
 perseus.bad_primes(r)                              # e.g. [2]
 r["certificate"]["bad_primes"][2]["only_over_Fp"]  # what changes over F_2
+perseus.cech(X)                                    # Cech = alpha persistence in R^d
+perseus.rips(points=X, cycles=True)["cycles"][1]   # a cycle for every H1 interval
 perseus.cubical(image, periodic=[True, False])     # NaN = absent cell
 perseus.flag([(0, 1, 0.5), (1, 2, 0.7)], vertex_births=[0, 0, 0.2])
 perseus.simplices([((0, 1, 2), 1.0), ((1, 2, 3), 2.5)], torsion=True)
@@ -288,6 +299,7 @@ perseus.magnitude(edges, lmax=6)
 perseus.laurent([(0, 0, []), (1, 0, [(0, "t - 1")])])
 perseus.pc_group(**perseus.read_pcgroup("g.txt"), maxdim=8, ring=2)
 perseus.rips(points=X, maxdim=2, coeff=2)          # just F_2</pre>
+<p>Code written for ripser.py needs only a new import, <code>from perseus.compat import ripser, Rips</code>, and returns the same diagrams, 3 to 165 times faster on our 52 test inputs.</p>
 <p>Intervals come as numpy arrays, with death <code>inf</code> for classes that never die. Every function takes the options of the command line (<code>coeff</code>, <code>mode</code>, <code>fp</code>, <code>threads</code>, …). The <a href="#start">examples</a> cover every function.</p>
       </div>
     </section>
@@ -319,26 +331,39 @@ perseus.rips(points=X, maxdim=2, coeff=2)          # just F_2</pre>
 
 <h3>Vietoris–Rips (F<sub>2</sub>)</h3>
 <table class="spec">
-  <tr><th>case</th><th>Perseus 6.1</th><th>edge collapse + Ripser</th><th>Ripser</th><th>RedZeD</th></tr>
-  <tr><td>4096 points on O(3), H≤3</td><td><b>0.32 s</b></td><td>1.48 s</td><td>51.2 s</td><td>31.4 s</td></tr>
-  <tr><td>1024 points on O(3), H≤3</td><td><b>0.06 s</b></td><td>0.22 s</td><td>2.66 s</td><td>0.96 s</td></tr>
-  <tr><td>50 random points in R<sup>16</sup>, H≤7</td><td><b>&lt; 0.01 s</b></td><td>0.03 s</td><td>8.10 s</td><td>6.19 s</td></tr>
-  <tr><td>fractal (512 points), H≤2</td><td><b>0.03 s</b></td><td>0.63 s</td><td>7.78 s</td><td>1.82 s</td></tr>
-  <tr><td>sphere (192 points), H≤2</td><td>0.47 s</td><td>1.66 s</td><td>0.96 s</td><td><b>0.24 s</b></td></tr>
-  <tr><td>dragon (2000 points), H≤1</td><td>0.60 s</td><td>23.0 s</td><td>1.93 s</td><td><b>0.18 s</b></td></tr>
+  <tr><th>case</th><th>Perseus</th><th>edge collapse + Ripser</th><th>Ripser</th><th>RedZeD</th></tr>
+  <tr><td>4096 points on O(3), H≤3</td><td><b>0.36 s</b></td><td>1.41 s</td><td>34.3 s</td><td>29.4 s</td></tr>
+  <tr><td>1024 points on O(3), H≤3</td><td><b>0.06 s</b></td><td>0.18 s</td><td>1.81 s</td><td>0.94 s</td></tr>
+  <tr><td>50 random points in R<sup>16</sup>, H≤7</td><td><b>&lt; 0.01 s</b></td><td>0.02 s</td><td>6.36 s</td><td>6.19 s</td></tr>
+  <tr><td>fractal (512 points), H≤2</td><td><b>0.12 s</b></td><td>4.90 s</td><td>7.08 s</td><td>1.92 s</td></tr>
+  <tr><td>sphere (192 points), H≤2</td><td><b>0.01 s</b></td><td>1.24 s</td><td>0.74 s</td><td>0.19 s</td></tr>
+  <tr><td>dragon (2000 points), H≤1</td><td><b>0.11 s</b></td><td>18.3 s</td><td>1.90 s</td><td>0.13 s</td></tr>
 </table>
-<p class="muted">Measured 25 Nov 2026; every barcode agrees. Perseus and Ripser are timed on the command line, including start-up and reading the file; RedZeD, which is a Python package, is timed in-process with the distances already in memory. RedZeD is faster through H<sub>1</sub> and on the small sphere. From degree 2 up on the larger inputs Perseus is 12–100× faster than RedZeD and 44–260× faster than Ripser. O(3) is two components at these thresholds, which Perseus reduces in parallel. For sparse point clouds Perseus builds the radius graph directly: 8,000 points in the unit cube at r = 0.047 take a few hundredths of a second through H<sub>2</sub>, on a par with GUDHI.</p>
+<p class="muted">Measured 1 Jan 2027; every barcode agrees. Perseus and Ripser are timed on the command line, including start-up and reading the file; RedZeD, which is a Python package, is timed in-process with the distances already in memory. With all tools in process on one thread, Perseus is faster than RedZeD on 38 of 39 inputs and 4% slower on one. On 61 further inputs neither RedZeD nor Ripser was faster on any; four of the 61 were not finished by any of the three in the time allowed (at least 90 s).</p>
+
+<h3>Čech and alpha (Q, proved, against F<sub>2</sub>)</h3>
+<table class="spec">
+  <tr><th>points</th><th>Perseus, Q</th><th>other tool, F<sub>2</sub></th></tr>
+  <tr><td>100,000 in the square, H≤1</td><td><b>0.15 s</b></td><td>GUDHI 1.78 s</td></tr>
+  <tr><td>1,000,000 in the square, H≤1</td><td><b>1.72 s</b></td><td>GUDHI 25.8 s</td></tr>
+  <tr><td>100,000 in the cube, H≤2</td><td><b>4.71 s</b></td><td>GUDHI 12.6 s</td></tr>
+  <tr><td>1,000 in R<sup>5</sup>, H≤2</td><td><b>1.16 s</b></td><td>GUDHI 4.25 s</td></tr>
+  <tr><td>5,000 on a noisy sphere in R<sup>10</sup>, H≤1</td><td><b>8.99 s</b></td><td>Veločech 22.1 s</td></tr>
+  <tr><td>2,000 on a noisy torus in R<sup>100</sup>, H≤1</td><td><b>1.75 s</b></td><td>Veločech 1.90 s</td></tr>
+</table>
+<p class="muted">Measured 1 Jan 2027, in two sessions, one thread; every barcode agrees.</p>
 
 <h3>What the certificate costs</h3>
 <table class="spec">
   <tr><th>case</th><th>F<sub>2</sub> only</th><th>Q, all bad primes, proved</th><th>bad primes</th></tr>
-  <tr><td>1024 points on O(3), H≤3</td><td>0.06 s</td><td>0.08 s</td><td>2</td></tr>
-  <tr><td>4096 points on O(3), H≤3</td><td>0.32 s</td><td>0.38 s</td><td>2</td></tr>
-  <tr><td>RP<sup>2</sup> (600 points), H≤2</td><td>11.5 s</td><td>19.2 s</td><td>2</td></tr>
-  <tr><td>Linial–Meshulam complex, 70 vertices</td><td>0.07 s</td><td>4.3 s</td><td>7 primes</td></tr>
-  <tr><td>Linial–Meshulam complex, 90 vertices</td><td>0.15 s</td><td>94 s</td><td>6 primes, one of 117 bits</td></tr>
+  <tr><td>1024 points on O(3), H≤3</td><td>0.06 s</td><td>0.06 s</td><td>2</td></tr>
+  <tr><td>4096 points on O(3), H≤3</td><td>0.36 s</td><td>0.38 s</td><td>2</td></tr>
+  <tr><td>RP<sup>2</sup> (600 points), H≤2</td><td>0.02 s</td><td>0.02 s</td><td>2</td></tr>
+  <tr><td>450 points with random distances, H≤1</td><td>0.05 s</td><td>27 s</td><td>75 primes, the largest 770,227</td></tr>
+  <tr><td>Linial–Meshulam complex, 70 vertices</td><td>0.03 s</td><td>3.5 s</td><td>7 primes</td></tr>
+  <tr><td>Linial–Meshulam complex, 90 vertices</td><td>0.12 s</td><td>99 s</td><td>6 primes, one of 117 bits</td></tr>
 </table>
-<p class="muted">On geometric data a proof costs little beyond F<sub>2</sub>. Random 2-complexes near the threshold where their homology vanishes carry enormous torsion, and settling the hundreds of candidate primes their pivots produce takes most of the time; the default exact run never falls back to random primes.</p>
+<p class="muted">On geometric data a proof costs little beyond F<sub>2</sub>. It is expensive when there are many candidate primes, since each needs a run of its own; random distances are an example, and there a program that works over F<sub>2</sub> only, such as RedZeD, is much faster than the certified run. Random 2-complexes near the threshold where their homology vanishes carry enormous torsion, and settling the hundreds of candidate primes their pivots produce takes most of the time; the default exact run never falls back to random primes.</p>
 
 <h3>Finite groups, against HAP</h3>
 <table class="spec">

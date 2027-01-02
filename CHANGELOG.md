@@ -1,6 +1,17 @@
 # Changes
 
-## Unreleased
+## 6.2.0 (1st Jan 2027)
+
+In short: Čech and alpha persistence in any dimension; representative cycles and cocycles; a drop-in for ripser.py; much faster
+Vietoris–Rips with long bars or many classes; faster 3D and 4D cubical complexes; dense integral homology by modular methods, with a
+proof; wheels for Windows, Python 3.14 and Linux on ARM. Well-formed input gives the same barcodes and bad primes as in 6.1.0.
+
+### Malformed numbers are refused
+
+* **A wrong answer fixed.** Text readers took a number up to the first character that did not fit, so `1 1 0:2 1:-2` in a `cells` file
+  was read as faces and coefficients 0 and 1, and `2.5` as the coefficient 2. Every text format and every numeric option now takes
+  whole numbers only and names the line otherwise. A distance matrix with rows that are too short is an error as well.
+* A numeric option that is not a number ends with a message, not with an abort.
 
 ### Integral homology of dense residual blocks
 
@@ -30,8 +41,7 @@
 
 ### Faster Vietoris–Rips in degree 2 and up
 
-* Coboundaries are generated window by window, and apparent pairs are recognised during the enumeration (`docs/TECHNIQUES.md` §4.12). Same output;
-  140 random points through H2 take 4.0 s and 37 MB instead of 35.6 s and 877 MB.
+* Coboundaries are generated window by window, and apparent pairs are recognised during the enumeration (`docs/TECHNIQUES.md` §4.11). Same output.
 * **Edge collapse only where it should pay:** `--collapse auto` no longer always collapses first. It does so only when the cells to be listed far
   outnumber the work of a collapse or, on sparse graphs in H3 and above, when there are more than 5 per edge. Both are known before the run;
   each component of a disconnected graph is judged by itself. On 286 held-out inputs this is at worst 1.4 times slower than the better of

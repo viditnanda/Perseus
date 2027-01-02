@@ -1,6 +1,7 @@
 // io.hpp -- input formats and output writers.
 #pragma once
 #include "complex.hpp"
+#include "parse_num.hpp"
 #include "types.hpp"
 #include <fstream>
 #include <sstream>
@@ -80,6 +81,7 @@ struct Tok {
         skip(); if (p >= e) return false;
         char* end; x = std::strtod(p, &end);
         if (end == p) throw std::runtime_error("expected a number near '" + std::string(p, std::min<size_t>(20, e - p)) + "'");
+        if (end < e && !(*end == '#' || *end == ' ' || *end == '\t' || *end == '\n' || *end == '\r' || *end == ',')) throw std::runtime_error("expected a number, got '" + std::string(p, std::min<size_t>(20, std::find_if(p, e, [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ','; }) - p)) + "'");
         p = end; return true;
     }
     bool inum(long long& x) {
@@ -126,7 +128,7 @@ inline CubicalGrid read_cubical_grid(std::istream& is, const std::vector<bool>& 
     while (std::getline(is, line)) {
         if (line.empty() || line[0] == '#') continue;
         for (char& ch : line) if (ch == ',') ch = ' ';
-        for (auto& t : split_ws(line)) { long long v = std::stoll(t); if (v <= 0) throw std::runtime_error("cubical: sizes must be positive"); shape.push_back(v); }
+        for (auto& t : split_ws(line)) { long long v = to_int64(t, "cubical: sizes"); if (v <= 0) throw std::runtime_error("cubical: sizes must be positive"); shape.push_back(v); }
         break;
     }
     if (shape.empty()) throw std::runtime_error("cubical: missing sizes line");
@@ -193,8 +195,8 @@ inline FilteredComplex read_cubes(std::istream& is) {
         auto t = split_ws(line); if (t.empty()) continue;
         if (d < 0) d = (int)t.size() - 1;
         if ((int)t.size() != d + 1 || d < 1) throw std::runtime_error("cubes: every line needs the same number of coordinates, then a birth");
-        std::vector<int64_t> a(d); for (int i = 0; i < d; ++i) a[i] = std::stoll(t[i]);
-        double b = std::stod(t[d]); if (!std::isfinite(b)) continue;
+        std::vector<int64_t> a(d); for (int i = 0; i < d; ++i) a[i] = to_int64(t[i], "cubes");
+        double b = to_double(t[d], "cubes"); if (!std::isfinite(b)) continue;
         raw.push_back(std::move(a)); rb.push_back(b);
     }
     if (raw.empty()) throw std::runtime_error("cubes: no cubes");
@@ -220,8 +222,9 @@ inline RipsInput read_flag(std::istream& is) {
         if (line.empty() || line[0] == '#') continue;
         for (char& ch : line) if (ch == ',') ch = ' ';
         auto t = split_ws(line); if (t.empty()) continue;
-        if (t.size() == 2) { int v = id(t[0]); vb[v] = std::stod(t[1]); }
-        else if (t.size() == 3) { int a = id(t[0]), b = id(t[1]); if (a == b) throw std::runtime_error("flag: loop at line " + std::to_string(ln)); ed.emplace_back(a, b, std::stod(t[2])); }
+        const std::string at = "flag: line " + std::to_string(ln);
+        if (t.size() == 2) { int v = id(t[0]); vb[v] = to_double(t[1], at); }
+        else if (t.size() == 3) { int a = id(t[0]), b = id(t[1]); if (a == b) throw std::runtime_error("flag: loop at line " + std::to_string(ln)); ed.emplace_back(a, b, to_double(t[2], at)); }
         else throw std::runtime_error("flag: line " + std::to_string(ln) + ": expected 'v birth' or 'u v birth'");
     }
     RipsInput R; R.n = (int)lab.size(); R.from_edges = true;
@@ -254,7 +257,7 @@ inline RipsInput read_points(std::istream& is) {
 // lower-distance (Ripser's format): entries of the strictly lower triangle, row by row
 inline RipsInput read_lower(std::istream& is) {
     std::vector<double> v; std::string t; Tok T(is);
-    while (T.next(t)) { for (char& c : t) if (c == ',') c = ' '; auto u = split_ws(t); for (auto& x : u) v.push_back(std::stod(x)); }
+    while (T.next(t)) { for (char& c : t) if (c == ',') c = ' '; auto u = split_ws(t); for (auto& x : u) v.push_back(to_double(x, "lower-distance")); }
     RipsInput R; R.n = (int)std::llround((1 + std::sqrt(1 + 8.0 * v.size())) / 2);
     if ((size_t)R.n * (R.n - 1) / 2 != v.size()) throw std::runtime_error("lower-distance: not a triangular number of entries");
     R.lower = v; return R;
@@ -266,7 +269,9 @@ inline RipsInput read_matrix(std::istream& is) {
         if (line.empty() || line[0] == '#') continue;
         for (char& c : line) if (c == ',' || c == ';') c = ' ';
         auto t = split_ws(line); if (t.empty()) continue;
-        std::vector<double> r; for (auto& x : t) r.push_back(std::stod(x)); M.push_back(r);
+        std::vector<double> r; for (auto& x : t) r.push_back(to_double(x, "distance matrix, row " + std::to_string(M.size() + 1)));
+        if (r.size() < M.size()) throw std::runtime_error("distance matrix, row " + std::to_string(M.size() + 1) + ": too few entries");
+        M.push_back(r);
     }
     RipsInput R; R.n = (int)M.size(); R.lower.resize((size_t)R.n * (R.n - 1) / 2);
     for (int i = 1; i < R.n; ++i) for (int j = 0; j < i; ++j) R.lower[(size_t)i * (i - 1) / 2 + j] = M[i][j];
@@ -293,7 +298,7 @@ inline FilteredComplex read_simplices(std::istream& is, std::vector<std::string>
         auto t = split_ws(line); if (t.size() < 2) continue;
         std::vector<int> s;
         for (size_t i = 0; i + 1 < t.size(); ++i) { auto it = lab.find(t[i]); if (it == lab.end()) it = lab.emplace(t[i], (int)lab.size()).first; s.push_back(it->second); }
-        B.add(s, std::stod(t.back()));
+        B.add(s, to_double(t.back(), "simplices: birth"));
     }
     if (labels) { labels->resize(lab.size()); for (auto& kv : lab) (*labels)[kv.second] = kv.first; }
     return B.build();
@@ -306,14 +311,16 @@ inline FilteredComplex read_cells(std::istream& is) {
         ++ln;
         if (line.empty() || line[0] == '#') continue;
         auto t = split_ws(line); if (t.empty()) continue;
-        if (t.size() < 2 || t.size() % 2) throw std::runtime_error("cells: line " + std::to_string(ln) + ": expected dim birth [face coef]...");
+        const std::string at = "cells: line " + std::to_string(ln) + ": ";
+        for (size_t i = 2; i < t.size(); ++i) if (t[i].find(':') != std::string::npos) throw std::runtime_error(at + "'" + t[i] + "': a face and its coefficient are separated by a space, not a colon");
+        if (t.size() < 2 || t.size() % 2) throw std::runtime_error(at + "expected dim birth [face coef]...");
         std::vector<std::pair<int32_t, int64_t>> bd;
         for (size_t i = 2; i < t.size(); i += 2) {
-            long long f = std::stoll(t[i]);
+            long long f = to_int64(t[i], at + "face");
             if (f < 0 || f >= (long long)C.size()) throw std::runtime_error("cells: line " + std::to_string(ln) + ": face must be an earlier cell");
-            bd.push_back({(int32_t)f, std::stoll(t[i + 1])});
+            bd.push_back({(int32_t)f, to_int64(t[i + 1], at + "coefficient")});
         }
-        C.add_cell(std::stoi(t[0]), std::stod(t[1]), bd);
+        C.add_cell(to_int(t[0], at + "dimension"), to_double(t[1], at + "birth"), bd);
     }
     return C;
 }

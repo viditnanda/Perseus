@@ -23,6 +23,7 @@ from perseus.compat import ripser, Rips     # instead of: from ripser import rip
 | function | input |
 |---|---|
 | `rips`, `flag` | point clouds, distance matrices, weighted graphs; `cycles=True`, `cocycles=True` |
+| `cech`, `alpha` | point clouds in any dimension: Čech persistence, which has the same barcode as alpha; `cycles=True` |
 | `cubical` | images and volumes as numpy arrays (2D: planar engine; 3D, 4D: discrete gradient) |
 | `simplices`, `cells`, `simplicial_set` | filtered simplicial complexes, chain complexes over Z, simplicial sets; `integral=True`, `image=(s, t)`, `torsion=True` |
 | `nerve`, `bar_construction` | nerves of finite categories, classifying spaces of finite monoids and groups |

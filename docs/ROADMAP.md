@@ -22,6 +22,14 @@ Last updated: 25 Nov 2026 (release 6.1 prepared on `release-6.1`).
 * Scripts: `bench/cubical2d.py` (2D images), `bench/cubical.py` (3D/4D grids; `--others-only` re-measures only GUDHI and CubicalRipser), and `bench/vs_*.py` for the rest. Inputs are regenerated deterministically into `/tmp/cubical_bench`.
 * For phase timings, set `PERSEUS_DEBUG=1`. The engines then print per-degree reduction times, additions, merged entries and the longest working column to stderr.
 
+## Release 6.2 (1 Jan 2027)
+
+Branch `release-6.2.0`: everything merged through #42 and #45 (edge collapse; the one pass on large inputs), with #43 (Čech H1 in high
+dimension), strict number parsing, the version, re-measured Rips tables, and the web and PyPI pages brought up to date. Vidit reviews it;
+the tag, the release and the PyPI upload are his (see `RELEASING.md`). Known and left for later: samples of O(3) in H_3 over F_2 are slower
+than in 6.1 (§4.4 of `docs/TECHNIQUES.md`), the certificate of random metrics in H_1 is slow, and with `--integral` on a complex whose cells
+are all born at one value the field `nonunit_pivots` is empty, because the barcode is then derived from the Smith forms.
+
 ## Release 6.1 (25 Nov 2026)
 
 Branch `release-6.1`: everything merged through #16, plus the getting-started `examples/` (run by `make examples`
